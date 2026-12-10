@@ -527,25 +527,24 @@ func (a *application) handleLogoutRequest(w http.ResponseWriter, r *http.Request
 
 // Ends the session at the provider too, otherwise auto-redirect-oidc would sign the user straight back in.
 func (a *application) oidcProviderLogoutURL(session *oidcSession, loggedOutPath string) string {
-	if session == nil || session.Token == nil {
-		return ""
-	}
-
 	var discovery struct {
 		EndSessionEndpoint string `json:"end_session_endpoint"`
 	}
 
 	if err := a.oidcProvider.Claims(&discovery); err != nil || discovery.EndSessionEndpoint == "" {
+		slog.Warn("OIDC provider does not advertise end_session_endpoint, skipping provider logout", "error", err)
 		return ""
 	}
 
 	endSessionURL, err := url.Parse(discovery.EndSessionEndpoint)
 	if err != nil {
+		slog.Warn("OIDC end_session_endpoint is not a valid URL, skipping provider logout", "error", err)
 		return ""
 	}
 
 	redirectURL, err := url.Parse(a.Config.Auth.OIDC.RedirectURL)
 	if err != nil {
+		slog.Warn("OIDC redirect-url is not a valid URL, skipping provider logout", "error", err)
 		return ""
 	}
 
@@ -553,8 +552,11 @@ func (a *application) oidcProviderLogoutURL(session *oidcSession, loggedOutPath 
 	query.Set("client_id", a.Config.Auth.OIDC.ClientID)
 	query.Set("post_logout_redirect_uri", redirectURL.Scheme+"://"+redirectURL.Host+loggedOutPath)
 
-	if idToken, ok := session.Token.Extra("id_token").(string); ok && idToken != "" {
-		query.Set("id_token_hint", idToken)
+	// The session is gone after a restart, so the hint is optional and logout still reaches the provider.
+	if session != nil && session.Token != nil {
+		if idToken, ok := session.Token.Extra("id_token").(string); ok && idToken != "" {
+			query.Set("id_token_hint", idToken)
+		}
 	}
 
 	endSessionURL.RawQuery = query.Encode()
