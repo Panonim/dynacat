@@ -340,6 +340,9 @@ func (a *application) handleSSEUpdates(w http.ResponseWriter, r *http.Request) {
 			if a.RequiresAuth && a.getAuthenticatedUser(w, r) == nil {
 				return
 			}
+			// Keeps proxies like Cloudflare from dropping the idle stream.
+			fmt.Fprintf(w, ": ping\n\n")
+			flusher.Flush()
 		case <-r.Context().Done():
 			return
 		}

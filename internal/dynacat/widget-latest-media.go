@@ -46,6 +46,8 @@ type latestMediaHostConfig struct {
 type latestMediaItem struct {
 	ServerType   string
 	ServerURL    string
+	ID           string
+	DOMID        string
 	Title        string
 	Year         int
 	MediaType    string
@@ -171,6 +173,7 @@ func (widget *latestMediaWidget) update(ctx context.Context) {
 		return allItems[i].AddedAt.After(allItems[j].AddedAt)
 	})
 
+	allItems = groupLatestMediaSeries(allItems)
 	if len(allItems) > widget.ItemCount {
 		allItems = allItems[:widget.ItemCount]
 	}
@@ -178,16 +181,18 @@ func (widget *latestMediaWidget) update(ctx context.Context) {
 	now := time.Now()
 	for i := range allItems {
 		allItems[i].TimeAgo = formatTimeAgo(allItems[i].AddedAt, now)
+		allItems[i].DOMID = hashString(allItems[i].ServerURL + "|" + allItems[i].ID)[:12]
 		if allItems[i].Duration > 0 {
 			allItems[i].DurationStr = formatDuration(allItems[i].Duration)
 		}
 	}
 
+	// Resolve image URLs before publishing so renders never see raw upstream URLs carrying tokens.
+	widget.cacheImageURLs(allItems)
+
 	widget.mu.Lock()
 	widget.Items = allItems
 	widget.mu.Unlock()
-
-	widget.cacheImageURLs()
 
 	var err error
 	if successCount == 0 {
@@ -245,6 +250,7 @@ type plexRecentlyAddedResponse struct {
 			Art              string `json:"art"`
 			GrandparentThumb string `json:"grandparentThumb"`
 			GrandparentArt   string `json:"grandparentArt"`
+			GrandparentKey   string `json:"grandparentKey"`
 			Key              string `json:"key"`
 		} `json:"Metadata"`
 	} `json:"MediaContainer"`
@@ -292,8 +298,9 @@ func (widget *latestMediaWidget) fetchPlexLatest(ctx context.Context, host *late
 			continue
 		}
 
+		// Over-fetches since several episodes of one series collapse into a single card.
 		recentURL := fmt.Sprintf("%s/library/sections/%s/recentlyAdded?X-Plex-Container-Size=%d",
-			baseURL, section.Key, widget.ItemCount)
+			baseURL, section.Key, widget.ItemCount*4)
 
 		req, err := http.NewRequestWithContext(ctx, "GET", recentURL, nil)
 		if err != nil {
@@ -321,10 +328,16 @@ func (widget *latestMediaWidget) fetchPlexLatest(ctx context.Context, host *late
 				MediaType:  meta.Type,
 				Duration:   meta.Duration,
 				AddedAt:    time.Unix(meta.AddedAt, 0),
+				ID:         meta.Key,
 			}
 
+			linkKey := meta.Key
 			if meta.Type == "episode" {
 				item.SeriesTitle = meta.GrandparentTitle
+				if meta.GrandparentKey != "" {
+					item.ID = meta.GrandparentKey
+					linkKey = meta.GrandparentKey
+				}
 			}
 
 			thumbPath := meta.Thumb
@@ -344,9 +357,9 @@ func (widget *latestMediaWidget) fetchPlexLatest(ctx context.Context, host *late
 				item.ThumbnailURL = fmt.Sprintf("%s%s?X-Plex-Token=%s", baseURL, artPath, host.Token)
 			}
 
-			if machineID != "" && meta.Key != "" {
+			if machineID != "" && linkKey != "" {
 				item.LinkURL = fmt.Sprintf("%s/web/index.html#!/server/%s/details?key=%s",
-					host.PublicBaseURL, machineID, url.QueryEscape(meta.Key))
+					host.PublicBaseURL, machineID, url.QueryEscape(linkKey))
 			} else {
 				item.LinkURL = fmt.Sprintf("%s/web/index.html#!/server", host.PublicBaseURL)
 			}
@@ -493,6 +506,7 @@ func (widget *latestMediaWidget) fetchJellyfinEmbyLatestFromParent(
 			Duration:    raw.RunTimeTicks / 10000,
 			AddedAt:     addedAt,
 			SeriesTitle: raw.SeriesName,
+			ID:          raw.Id,
 		}
 
 		if raw.Id != "" {
@@ -513,7 +527,22 @@ func (widget *latestMediaWidget) fetchJellyfinEmbyLatestFromParent(
 	return items, nil
 }
 
-// --- Helpers ---
+// Keeps only the newest Plex episode per series, relying on items being sorted newest first.
+func groupLatestMediaSeries(items []latestMediaItem) []latestMediaItem {
+	seen := make(map[string]bool)
+	grouped := items[:0]
+	for _, item := range items {
+		if item.ServerType == "plex" && item.MediaType == "episode" && item.ID != "" {
+			key := item.ServerURL + "|" + item.ID
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+		}
+		grouped = append(grouped, item)
+	}
+	return grouped
+}
 
 func containsString(slice []string, s string) bool {
 	for _, v := range slice {
@@ -576,16 +605,15 @@ func formatTimeAgo(t time.Time, now time.Time) string {
 
 func (widget *latestMediaWidget) setProviders(providers *widgetProviders) {
 	widget.widgetBase.setProviders(providers)
-	widget.cacheImageURLs()
+	widget.mu.Lock()
+	widget.cacheImageURLs(widget.Items)
+	widget.mu.Unlock()
 }
 
-func (widget *latestMediaWidget) cacheImageURLs() {
-	widget.mu.Lock()
-	defer widget.mu.Unlock()
-
+func (widget *latestMediaWidget) cacheImageURLs(items []latestMediaItem) {
 	ctx := context.Background()
-	for i := range widget.Items {
-		item := &widget.Items[i]
+	for i := range items {
+		item := &items[i]
 		allowInsecure := widget.hostAllowInsecure[item.ServerURL]
 
 		if item.CoverURL != "" {

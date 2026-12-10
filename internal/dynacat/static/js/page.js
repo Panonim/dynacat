@@ -2317,14 +2317,64 @@ function _initSSE() {
         }
     });
 
+    _sseSource.onopen = function() {
+        _sseUpRetried = false;
+        if (!_sseLost) return;
+        _sseLost = false;
+        _sseFailures = 0;
+        _setSSEBanner(false);
+        applyContentUpdate().catch(err => console.error('Content refresh after reconnect failed', err));
+    };
+
     _sseSource.onerror = function() {
         if (_intentionallyClosed) {
             return;
         }
-        if (_sseSource.readyState === EventSource.CLOSED) {
-            window.location.reload();
+        _sseLost = true;
+        if (!_sseBannerTimer && !document.querySelector('.live-updates-banner')) {
+            _sseBannerTimer = setTimeout(() => _setSSEBanner(true), 5000);
+        }
+        if (this.readyState === EventSource.CLOSED) {
+            this.close();
+            _recoverSSE();
         }
     };
+}
+
+let _sseLost = false;
+let _sseFailures = 0;
+let _sseUpRetried = false;
+let _sseBannerTimer = null;
+
+function _setSSEBanner(show) {
+    clearTimeout(_sseBannerTimer);
+    _sseBannerTimer = null;
+    const banner = document.querySelector('.live-updates-banner');
+    if (!show || banner) {
+        if (!show) banner?.remove();
+        return;
+    }
+    const el = document.createElement('div');
+    el.className = 'live-updates-banner';
+    el.setAttribute('role', 'status');
+    el.textContent = 'Live updates paused. Reconnecting…';
+    document.body.appendChild(el);
+}
+
+// A closed stream can mean a gateway error or an expired session, so probe the origin before deciding.
+function _recoverSSE() {
+    fetch(`${pageData.baseURL}/api/healthz`, { cache: 'no-store' })
+        .then(r => r.ok, () => false)
+        .then(up => {
+            if (up) {
+                // Origin is up but the stream keeps closing, so reload to let the server redirect to login.
+                if (_sseUpRetried) return window.location.reload();
+                _sseUpRetried = true;
+                return _initSSE();
+            }
+            _sseUpRetried = false;
+            setTimeout(_recoverSSE, Math.min(30000, 1000 * 2 ** _sseFailures++));
+        });
 }
 
 window.addEventListener('beforeunload', _closeSSE);

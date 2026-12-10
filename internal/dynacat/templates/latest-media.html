@@ -152,7 +152,7 @@
 {{ else }}
     <div class="latest-media-grid cards-grid collapsible-container" data-collapse-after-rows="1" style="--lm-columns: {{ .EffectiveColumns }}">
         {{ range .Items }}
-        <a class="latest-media-card" {{ if .LinkURL }}href="{{ .LinkURL }}" target="_blank" rel="noreferrer"{{ end }}>
+        <a class="latest-media-card" id="lm-{{ $.GetID }}-{{ .DOMID }}" {{ if .LinkURL }}href="{{ .LinkURL }}" target="_blank" rel="noreferrer"{{ end }}>
 
             {{ if or .CoverURL .ThumbnailURL }}
                 <img class="latest-media-thumb"
