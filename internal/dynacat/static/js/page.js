@@ -2044,10 +2044,21 @@ async function applyContentUpdate() {
         return rect.bottom > 0 && rect.top < window.innerHeight;
     }) || null;
     const anchorTopBefore = anchorWidget ? anchorWidget.getBoundingClientRect().top : null;
+    const revisionAtStart = _sseRevision;
     const response = await fetchPageContent(pageData);
     const pageContent = response.content;
     const tempDiv = document.createElement("div");
     tempDiv.innerHTML = pageContent;
+
+    // Widget IDs change after a config reload, and SSE routes by ID, so a mismatch needs a full reload.
+    const idsOf = root => Array.from(root.querySelectorAll('[data-widget-id]'), el => el.dataset.widgetId);
+    const newIds = idsOf(tempDiv).join();
+    if (newIds && newIds !== idsOf(document.getElementById('page-content')).join()) {
+        window.location.reload();
+        return;
+    }
+    const updatedDuringFetch = widget => [widget, ...widget.querySelectorAll('[data-widget-id]')]
+        .some(el => (_sseWidgetRevisions.get(el.dataset.widgetId) || 0) > revisionAtStart);
 
     const realContainers = Array.from(document.querySelectorAll(".head-widgets, .page-column"));
     const tempContainers = Array.from(tempDiv.querySelectorAll(".head-widgets, .page-column"));
@@ -2068,7 +2079,7 @@ async function applyContentUpdate() {
             collapsibleStatesMap.set(realWidget, getCollapsibleContainerStates(realWidget));
             groupTabStatesMap.set(realWidget, getGroupTabStates(realWidget));
 
-            if (realWidget.dataset.updateInterval && realWidget.outerHTML !== tempWidget.outerHTML) {
+            if (realWidget.dataset.updateInterval && realWidget.outerHTML !== tempWidget.outerHTML && !updatedDuringFetch(realWidget)) {
                 const oldContent = realWidget.querySelector('.widget-content');
                 const newContent = tempWidget.querySelector('.widget-content');
 
@@ -2229,6 +2240,7 @@ function _dynacatFetchAndApplyWidget(widgetId) {
 function _applyWidgetUpdate(widgetId, html) {
     const target = document.querySelector(`.widget[data-widget-id="${widgetId}"]`);
     if (!target) return;
+    _sseWidgetRevisions.set(String(widgetId), ++_sseRevision);
 
     const collapsibleContainerStates = getCollapsibleContainerStates(target);
     const groupTabStates = getGroupTabStates(target);
@@ -2291,6 +2303,8 @@ function _runPostSettleSetup() {
 
 let _sseSource = null;
 let _intentionallyClosed = false;
+let _sseRevision = 0;
+const _sseWidgetRevisions = new Map();
 
 function _closeSSE() {
     if (_sseSource) {

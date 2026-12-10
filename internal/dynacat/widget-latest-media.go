@@ -256,6 +256,8 @@ type plexRecentlyAddedResponse struct {
 	} `json:"MediaContainer"`
 }
 
+const plexMaxRecentPages = 10
+
 func (widget *latestMediaWidget) fetchPlexLatest(ctx context.Context, host *latestMediaHostConfig) ([]latestMediaItem, error) {
 	client := ternary(host.AllowInsecure, defaultInsecureHTTPClient, defaultHTTPClient)
 	baseURL := strings.TrimRight(host.BaseURL, "/")
@@ -298,73 +300,82 @@ func (widget *latestMediaWidget) fetchPlexLatest(ctx context.Context, host *late
 			continue
 		}
 
-		// Over-fetches since several episodes of one series collapse into a single card.
-		recentURL := fmt.Sprintf("%s/library/sections/%s/recentlyAdded?X-Plex-Container-Size=%d",
-			baseURL, section.Key, widget.ItemCount*4)
+		// Pages until the section yields item-count distinct cards, since episodes of one series collapse into one.
+		pageSize := widget.ItemCount * 4
+		distinct := make(map[string]bool)
+		for start := 0; len(distinct) < widget.ItemCount && start < pageSize*plexMaxRecentPages; start += pageSize {
+			recentURL := fmt.Sprintf("%s/library/sections/%s/recentlyAdded?X-Plex-Container-Start=%d&X-Plex-Container-Size=%d",
+				baseURL, section.Key, start, pageSize)
 
-		req, err := http.NewRequestWithContext(ctx, "GET", recentURL, nil)
-		if err != nil {
-			continue
-		}
-		req.Header.Set("X-Plex-Token", host.Token)
-		req.Header.Set("Accept", "application/json")
+			req, err := http.NewRequestWithContext(ctx, "GET", recentURL, nil)
+			if err != nil {
+				break
+			}
+			req.Header.Set("X-Plex-Token", host.Token)
+			req.Header.Set("Accept", "application/json")
 
-		resp, err := decodeJsonFromRequest[plexRecentlyAddedResponse](client, req)
-		if err != nil {
-			slog.Warn("failed to fetch plex recently added", "section", section.Title, "error", err)
-			continue
-		}
-
-		for _, meta := range resp.MediaContainer.Metadata {
-			if strings.EqualFold(meta.Type, "photo") || strings.EqualFold(meta.Type, "photoalbum") {
-				continue
+			resp, err := decodeJsonFromRequest[plexRecentlyAddedResponse](client, req)
+			if err != nil {
+				slog.Warn("failed to fetch plex recently added", "section", section.Title, "error", err)
+				break
 			}
 
-			item := latestMediaItem{
-				ServerType: "plex",
-				ServerURL:  host.BaseURL,
-				Title:      meta.Title,
-				Year:       meta.Year,
-				MediaType:  meta.Type,
-				Duration:   meta.Duration,
-				AddedAt:    time.Unix(meta.AddedAt, 0),
-				ID:         meta.Key,
-			}
-
-			linkKey := meta.Key
-			if meta.Type == "episode" {
-				item.SeriesTitle = meta.GrandparentTitle
-				if meta.GrandparentKey != "" {
-					item.ID = meta.GrandparentKey
-					linkKey = meta.GrandparentKey
+			for _, meta := range resp.MediaContainer.Metadata {
+				if strings.EqualFold(meta.Type, "photo") || strings.EqualFold(meta.Type, "photoalbum") {
+					continue
 				}
-			}
 
-			thumbPath := meta.Thumb
-			artPath := meta.Art
-			if meta.Type == "episode" {
-				if meta.GrandparentThumb != "" {
-					thumbPath = meta.GrandparentThumb
+				item := latestMediaItem{
+					ServerType: "plex",
+					ServerURL:  host.BaseURL,
+					Title:      meta.Title,
+					Year:       meta.Year,
+					MediaType:  meta.Type,
+					Duration:   meta.Duration,
+					AddedAt:    time.Unix(meta.AddedAt, 0),
+					ID:         meta.Key,
 				}
-				if meta.GrandparentArt != "" {
-					artPath = meta.GrandparentArt
+
+				linkKey := meta.Key
+				if meta.Type == "episode" {
+					item.SeriesTitle = meta.GrandparentTitle
+					if meta.GrandparentKey != "" {
+						item.ID = meta.GrandparentKey
+						linkKey = meta.GrandparentKey
+					}
 				}
-			}
-			if thumbPath != "" {
-				item.CoverURL = fmt.Sprintf("%s%s?X-Plex-Token=%s", baseURL, thumbPath, host.Token)
-			}
-			if artPath != "" {
-				item.ThumbnailURL = fmt.Sprintf("%s%s?X-Plex-Token=%s", baseURL, artPath, host.Token)
+
+				thumbPath := meta.Thumb
+				artPath := meta.Art
+				if meta.Type == "episode" {
+					if meta.GrandparentThumb != "" {
+						thumbPath = meta.GrandparentThumb
+					}
+					if meta.GrandparentArt != "" {
+						artPath = meta.GrandparentArt
+					}
+				}
+				if thumbPath != "" {
+					item.CoverURL = fmt.Sprintf("%s%s?X-Plex-Token=%s", baseURL, thumbPath, host.Token)
+				}
+				if artPath != "" {
+					item.ThumbnailURL = fmt.Sprintf("%s%s?X-Plex-Token=%s", baseURL, artPath, host.Token)
+				}
+
+				if machineID != "" && linkKey != "" {
+					item.LinkURL = fmt.Sprintf("%s/web/index.html#!/server/%s/details?key=%s",
+						host.PublicBaseURL, machineID, url.QueryEscape(linkKey))
+				} else {
+					item.LinkURL = fmt.Sprintf("%s/web/index.html#!/server", host.PublicBaseURL)
+				}
+
+				distinct[item.ID] = true
+				items = append(items, item)
 			}
 
-			if machineID != "" && linkKey != "" {
-				item.LinkURL = fmt.Sprintf("%s/web/index.html#!/server/%s/details?key=%s",
-					host.PublicBaseURL, machineID, url.QueryEscape(linkKey))
-			} else {
-				item.LinkURL = fmt.Sprintf("%s/web/index.html#!/server", host.PublicBaseURL)
+			if len(resp.MediaContainer.Metadata) < pageSize {
+				break
 			}
-
-			items = append(items, item)
 		}
 	}
 
