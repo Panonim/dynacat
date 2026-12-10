@@ -2034,6 +2034,8 @@ function setupWidgetPolling() {
 }
 
 async function applyContentUpdate() {
+    // Editor cards lack widget IDs and hold unsaved state, so never reconcile them.
+    if (document.body.classList.contains('editing')) return;
     setupUserScrollIntentTracking();
 
     const refreshStartedAt = nowMs();
