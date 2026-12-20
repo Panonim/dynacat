@@ -1,3 +1,12 @@
+# Changes for 3.0.5
+- Losing the live updates connection no longer reloads the page into a proxy error page, the dashboard stays visible with a "Live updates paused" banner and refreshes once the connection is back -> https://github.com/Panonim/dynacat/issues/233
+- Live updates now send a keepalive so proxies like Cloudflare don't drop idle connections
+- Plex episodes of the same series are now grouped into one card in the `latest-media` widget, linking to the series -> https://github.com/Panonim/dynacat/issues/234
+- Fixed the `latest-media` widget briefly exposing Plex, Jellyfin and Emby image URLs containing the access token while it was updating
+- Fixed logging out with `auto-redirect-oidc` skipping the OIDC provider after Dynacat restarted, which signed you straight back in -> https://github.com/Panonim/dynacat/issues/237
+- A warning is now logged when logging out at the OIDC provider isn't possible
+- Fixed deleted or reordered links in `bookmarks` groups coming back after saving in the UI editor -> https://github.com/Panonim/dynacat/issues/235
+
 # Changes for 3.0.4
 - Images from private addresses work again without changing your widgets, as long as they come from a host the widget already requests (`custom-api`/`dynawidgets` `url` and `subrequests`, the `rss` feed URL) or a host written directly in the `template`, `html` source or `markdown` content. Images pointing anywhere else are still only fetched from public addresses
 - Fixed image URLs containing `&` being fetched in their HTML-escaped form in `custom-api`, `html` and `markdown` widgets
