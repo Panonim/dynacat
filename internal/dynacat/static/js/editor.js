@@ -1203,6 +1203,9 @@ function renderListField(field, structured, rawValue) {
     const touch = () => {
         dirty = true;
         syncMode();
+        // Remove sits in the card head, outside the body that listens for edits.
+        // Bubble so a parent list copies these entries onto its item before save.
+        wrapper.dispatchEvent(new Event("input", { bubbles: true }));
     };
 
     const moveItem = (from, to) => {
