@@ -120,14 +120,16 @@ func (widget *torrentingWidget) initialize() error {
 		if err != nil {
 			return fmt.Errorf("failed to create cookie jar: %w", err)
 		}
+
+		customTransport := http.DefaultTransport.(*http.Transport)
+		customTransport.TLSClientConfig = &tls.Config{
+			InsecureSkipVerify: host.AllowInsecure,
+		}
+
 		host.client = &http.Client{
-			Jar:     jar,
-			Timeout: 10 * time.Second,
-			Transport: &http.Transport{
-				TLSClientConfig: &tls.Config{
-					InsecureSkipVerify: host.AllowInsecure,
-				},
-			},
+			Jar:       jar,
+			Timeout:   10 * time.Second,
+			Transport: customTransport,
 		}
 	}
 
