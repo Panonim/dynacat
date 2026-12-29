@@ -1,4 +1,5 @@
 # Changes for 3.0.5
+- Removed the `reddit` widget because Reddit closed the access it relied on, configs with `type: reddit` still load but log a warning and don't show the widget, see [Reddit](reddit.md) for the alternative
 - Losing the live updates connection no longer reloads the page into a proxy error page, the dashboard stays visible with a "Live updates paused" banner and refreshes once the connection is back -> https://github.com/Panonim/dynacat/issues/233
 - Live updates now send a keepalive so proxies like Cloudflare don't drop idle connections
 - Plex episodes of the same series are now grouped into one card in the `latest-media` widget, linking to the series -> https://github.com/Panonim/dynacat/issues/234

@@ -145,15 +145,6 @@ Pull requests with your page configurations are welcome!
             - url: https://moxie.foxbusiness.com/google-publisher/technology.xml
               title: Fox Business
 
-        - type: group
-          widgets:
-            - type: reddit
-              show-thumbnails: true
-              subreddit: technology
-            - type: reddit
-              show-thumbnails: true
-              subreddit: wallstreetbets
-
         - type: videos
           style: grid-cards
           collapse-after-rows: 3
@@ -200,14 +191,6 @@ Pull requests with your page configurations are welcome!
 
     - size: full
       widgets:
-        - type: group
-          widgets:
-            - type: reddit
-              show-thumbnails: true
-              subreddit: pcgaming
-            - type: reddit
-              subreddit: games
-
         - type: videos
           style: grid-cards
           collapse-after-rows: 3
@@ -216,12 +199,5 @@ Pull requests with your page configurations are welcome!
             - UCZ7AeeVbyslLM_8-nVy2B8Q # Skill Up
             - UCHDxYLv8iovIbhrfl16CNyg # GameLinked
             - UC9PBzalIcEQCsiIkq36PyUA # Digital Foundry
-
-    - size: small
-      widgets:
-        - type: reddit
-          subreddit: gamingnews
-          limit: 7
-          style: vertical-cards
 ```
 </details>
