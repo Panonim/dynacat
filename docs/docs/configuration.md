@@ -2245,7 +2245,7 @@ Shows only a list of failing sites when set to `true`.
 ##### `show-history`
 When set to `true`, a small strip of ticks is shown on the right of each site, one tick per status check, oldest on the left and newest on the right. Ticks use your theme's `positive-color` when the check was OK and `negative-color` when it failed.
 
-The strip shows every check from the last `history-duration`, so the number of ticks depends on your `update-interval` - with the default of `2m` and `1h` you get 30 ticks. Sites with `disabled: true` are not tracked.
+The strip covers the last `history-duration` with at most 20 ticks. When there are more checks than that, neighbouring checks share a tick, which shows a failure if any of them failed. Sites with `disabled: true` are not tracked.
 
 > [!NOTE]
 >

@@ -20,7 +20,10 @@ var (
 	monitorWidgetCompactTemplate = mustParseTemplate("monitor-compact.html", "widget-base.html", "monitor-history.html")
 )
 
-const monitorHistoryDefaultDuration = time.Hour
+const (
+	monitorHistoryDefaultDuration = time.Hour
+	monitorHistoryMaxTicks        = 20
+)
 
 type monitorWidget struct {
 	widgetBase `yaml:",inline"`
@@ -175,12 +178,13 @@ func (widget *monitorWidget) update(ctx context.Context) {
 
 		if widget.ShowHistory {
 			duration := time.Duration(widget.HistoryDuration)
-			site.History = recordMonitorHistory(site.statusURL()+"|"+duration.String(), duration, monitorHistoryPoint{
+			history := recordMonitorHistory(site.statusURL()+"|"+duration.String(), duration, monitorHistoryPoint{
 				Time:         time.Now(),
 				Style:        site.StatusStyle,
 				Label:        site.StatusLabel,
 				ResponseTime: status.ResponseTime,
 			})
+			site.History = bucketMonitorHistory(history, duration/(monitorHistoryMaxTicks-1))
 		}
 	}
 
@@ -191,24 +195,43 @@ func (widget *monitorWidget) update(ctx context.Context) {
 // discards and recreates every widget
 var monitorHistoryStore = struct {
 	mu      sync.Mutex
-	perSite map[string][]monitorHistoryPoint
-}{perSite: make(map[string][]monitorHistoryPoint)}
+	perSite map[string]monitorSiteHistory
+}{perSite: make(map[string]monitorSiteHistory)}
+
+type monitorSiteHistory struct {
+	points   []monitorHistoryPoint
+	duration time.Duration
+}
 
 func recordMonitorHistory(key string, duration time.Duration, point monitorHistoryPoint) []monitorHistoryPoint {
 	monitorHistoryStore.mu.Lock()
 	defer monitorHistoryStore.mu.Unlock()
 
-	cutoff := point.Time.Add(-duration)
 	for site, history := range monitorHistoryStore.perSite {
-		if len(history) == 0 || history[len(history)-1].Time.Before(cutoff) {
+		if point.Time.Sub(history.points[len(history.points)-1].Time) > history.duration {
 			delete(monitorHistoryStore.perSite, site)
 		}
 	}
 
-	history := appendMonitorHistory(monitorHistoryStore.perSite[key], duration, point)
-	monitorHistoryStore.perSite[key] = history
+	points := appendMonitorHistory(monitorHistoryStore.perSite[key].points, duration, point)
+	monitorHistoryStore.perSite[key] = monitorSiteHistory{points, duration}
 
-	return slices.Clone(history)
+	return slices.Clone(points)
+}
+
+// Merges points sharing a time slot so long durations fit the strip, keeping failures visible.
+func bucketMonitorHistory(history []monitorHistoryPoint, width time.Duration) []monitorHistoryPoint {
+	buckets := history[:0]
+	for _, point := range history {
+		last := len(buckets) - 1
+		if last < 0 || !buckets[last].Time.Truncate(width).Equal(point.Time.Truncate(width)) {
+			buckets = append(buckets, point)
+		} else if point.Style == "error" || buckets[last].Style != "error" {
+			buckets[last] = point
+		}
+	}
+
+	return buckets
 }
 
 func appendMonitorHistory(history []monitorHistoryPoint, duration time.Duration, point monitorHistoryPoint) []monitorHistoryPoint {

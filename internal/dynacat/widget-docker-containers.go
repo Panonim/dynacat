@@ -157,6 +157,7 @@ type dockerContainer struct {
 	State       string
 	StateText   string
 	StateIcon   string
+	StateReason string
 	Description string
 	Icon        customIconField
 	Children    dockerContainerList
@@ -244,12 +245,14 @@ func fetchDockerContainers(
 		for i := range dc.Children {
 			if dc.Children[i].StateIcon == dockerContainerStateIconWarn {
 				dc.StateIcon = dockerContainerStateIconWarn
+				dc.StateReason = dc.Children[i].Name + ": " + dc.Children[i].StateText
 				stateIconSupersededByChild = true
 				break
 			}
 		}
 		if !stateIconSupersededByChild {
 			dc.StateIcon = dockerContainerStateToStateIcon(dc.State, dc.StateText)
+			dc.StateReason = ternary(dc.StateIcon == dockerContainerStateIconWarn, dc.StateText, dc.State)
 		}
 
 		dockerContainers = append(dockerContainers, dc)
