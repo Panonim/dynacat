@@ -56,15 +56,6 @@
             - url: https://moxie.foxbusiness.com/google-publisher/technology.xml
               title: Fox Business
 
-        - type: group
-          widgets:
-            - type: reddit
-              show-thumbnails: true
-              subreddit: technology
-            - type: reddit
-              show-thumbnails: true
-              subreddit: wallstreetbets
-
         - type: videos
           style: grid-cards
           collapse-after-rows: 3

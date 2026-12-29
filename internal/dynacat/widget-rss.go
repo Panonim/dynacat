@@ -247,12 +247,7 @@ func (widget *rssWidget) fetchItemsFromFeedTask(request rssFeedRequest) ([]rssFe
 		req.Header.Set(key, value)
 	}
 
-	client := defaultHTTPClient
-	if isRedditHost(req.URL.Host) {
-		client = redditHTTPClient
-	}
-
-	resp, err := client.Do(req)
+	resp, err := defaultHTTPClient.Do(req)
 	if err != nil {
 		return nil, err
 	}

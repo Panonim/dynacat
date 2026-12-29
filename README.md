@@ -19,7 +19,6 @@
 ## Features List
 ### Various widgets
 * RSS feeds
-* Subreddit posts
 * Hacker News posts
 * Weather forecasts
 * YouTube channel uploads
@@ -167,15 +166,6 @@ The editor is an addition to the config file, not a replacement, so hand-written
               - UCsBjURrPoezykLs9EqgamOA # Fireship
               - UCBJycsmduvYEL83R_U4JriQ # Marques Brownlee
               - UCHnyfMqiRRG1u-2MsSQLbXA # Veritasium
-
-          - type: group
-            widgets:
-              - type: reddit
-                subreddit: technology
-                show-thumbnails: true
-              - type: reddit
-                subreddit: selfhosted
-                show-thumbnails: true
 
       - size: small
         widgets:

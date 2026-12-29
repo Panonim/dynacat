@@ -36,12 +36,6 @@ var diagnosticSteps = []diagnosticStep{
 		},
 	},
 	{
-		name: "resolve reddit.com",
-		fn: func() (string, error) {
-			return testDNSResolution("reddit.com")
-		},
-	},
-	{
 		name: "resolve twitch.tv",
 		fn: func() (string, error) {
 			return testDNSResolution("twitch.tv")
@@ -69,14 +63,6 @@ var diagnosticSteps = []diagnosticStep{
 		name: "fetch data from Open-Meteo API",
 		fn: func() (string, error) {
 			return testHttpRequest("GET", "https://geocoding-api.open-meteo.com/v1/search?name=London", 200)
-		},
-	},
-	{
-		name: "fetch data from Reddit API",
-		fn: func() (string, error) {
-			return testHttpRequestWithHeaders("GET", "https://www.reddit.com/search.json", map[string]string{
-				"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:137.0) Gecko/20100101 Firefox/137.0",
-			}, 200)
 		},
 	},
 	{
