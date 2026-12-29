@@ -1,6 +1,6 @@
 # Build with: docker build -f windows/Dockerfile --build-arg APP_VERSION=dev --build-arg ARCH=amd64 --output build/windows .
 # ARCH can be amd64 or arm64.
-FROM alpine:3.21 AS icon
+FROM alpine:3.25 AS icon
 
 RUN apk add --no-cache imagemagick
 COPY internal/dynacat/static/favicon.png /icon/
@@ -12,7 +12,7 @@ RUN magick /icon/favicon.png -background none -gravity center -extent 920x920 -r
     -draw 'roundrectangle 172,230 224,238 4,4' \
     -define icon:auto-resize=256,128,64,48,32,16 /icon/setup.ico
 
-FROM golang:1.26-alpine AS builder
+FROM golang:1.27-alpine AS builder
 
 ARG APP_VERSION=dev
 ARG ARCH=amd64
