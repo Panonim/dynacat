@@ -50,8 +50,6 @@ func newWidget(widgetType string) (widget, error) {
 		w = &videosWidget{}
 	case "markets", "stocks":
 		w = &marketsWidget{}
-	case "reddit":
-		w = &redditWidget{}
 	case "rss":
 		w = &rssWidget{}
 	case "monitor":
@@ -127,6 +125,12 @@ func (w *widgets) UnmarshalYAML(node *yaml.Node) error {
 
 		if err := node.Decode(&meta); err != nil {
 			return err
+		}
+
+		// Skipped rather than rejected so configs from before the removal still load.
+		if meta.Type == "reddit" {
+			slog.Warn("The reddit widget has been removed and will not be shown, see https://dynacat.artur.zone/reddit", "line", node.Line)
+			continue
 		}
 
 		widget, err := newWidget(meta.Type)

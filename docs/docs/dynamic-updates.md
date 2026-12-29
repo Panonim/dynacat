@@ -49,7 +49,6 @@ The following table lists the default update intervals for widgets when `update-
 | Lobsters | 30m |
 | Markets | 10m |
 | Monitor | 2m |
-| Reddit | 25m |
 | Releases | 3h |
 | Repository | 3h |
 | RSS | 15m |

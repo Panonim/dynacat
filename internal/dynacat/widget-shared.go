@@ -10,7 +10,6 @@ var forumPostsTemplate = mustParseTemplate("forum-posts.html", "widget-base.html
 
 type forumPost struct {
 	Title           string
-	Subreddit       string
 	DiscussionUrl   string
 	TargetUrl       string
 	TargetUrlDomain string
@@ -20,8 +19,6 @@ type forumPost struct {
 	Engagement      float64
 	TimePosted      time.Time
 	Tags            []string
-	IsCrosspost     bool
-	StatsUnknown    bool
 }
 
 type forumPostList []forumPost
