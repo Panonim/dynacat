@@ -3866,16 +3866,6 @@ hosts:
     allow-insecure: false
 ```
 
-Example with qBittorrent (default) to https domain with self-signed certificate:
-
-```yaml
-hosts:
-  - url: https://192.168.1.1:8443
-    username: admin
-    password: adminadmin
-    allow-insecure: true
-```
-
 Example with Deluge:
 
 ```yaml
