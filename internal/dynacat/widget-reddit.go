@@ -416,7 +416,7 @@ func (widget *redditWidget) fetchSubredditPostsFromRSS() (forumPostList, error) 
 		query.Set("limit", strconv.Itoa(widget.Limit))
 	}
 
-	requestURL := buildRedditRequestURL("https://www.reddit.com", fmt.Sprintf("/r/%s/%s/.rss", widget.Subreddit, widget.SortBy), query)
+	requestURL := buildRedditRequestURL("https://www.reddit.com", fmt.Sprintf("/r/%s/%s.rss", widget.Subreddit, widget.SortBy), query)
 
 	if widget.RequestURLTemplate != "" {
 		requestURL = strings.ReplaceAll(widget.RequestURLTemplate, "{REQUEST-URL}", requestURL)
