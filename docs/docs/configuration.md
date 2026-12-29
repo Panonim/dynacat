@@ -2506,7 +2506,7 @@ widgets:
 
 To register an app on Reddit, go to [this page](https://ssl.reddit.com/prefs/apps/), create a `script` type app and use its name, client ID (shown under the app name) and secret.
 
-This is the most reliable way to use the widget, since requests go through Reddit's official API instead of the public JSON endpoints. If the widget shows `reddit blocked the request`, Reddit is refusing unauthenticated access from your IP and `app-auth` is the recommended fix.
+This is the most reliable way to use the widget, since requests go through Reddit's official API. Without `app-auth` the widget reads the same `shreddit` pages the Reddit web UI uses, and falls back to the subreddit's `RSS` feed when Reddit rate limits those requests. That works on most setups, but it is not an official API. If the widget shows `reddit rejected the app-auth request`, Reddit is refusing your `app-auth` credentials.
 
 ### Releases
 Display a list of latest releases for specific repositories on Github, GitLab, Codeberg or Docker Hub.

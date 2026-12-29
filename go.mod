@@ -3,6 +3,7 @@ module github.com/Panonim/dynacat
 go 1.27.0
 
 require (
+	github.com/andybalholm/cascadia v1.3.5
 	github.com/coreos/go-oidc/v3 v3.21.0
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/mmcdole/gofeed v1.5.0

@@ -1,11 +1,10 @@
 package dynacat
 
 import (
+	"bytes"
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
-	"html"
 	"html/template"
 	"io"
 	"net"
@@ -17,13 +16,20 @@ import (
 	"sync"
 	"time"
 
+	"github.com/andybalholm/cascadia"
 	utls "github.com/refraction-networking/utls"
-	"golang.org/x/net/http2"
+	"golang.org/x/net/html"
 )
 
 var (
 	redditWidgetHorizontalCardsTemplate = mustParseTemplate("reddit-horizontal-cards.html", "widget-base.html")
 	redditWidgetVerticalCardsTemplate   = mustParseTemplate("reddit-vertical-cards.html", "widget-base.html")
+)
+
+var (
+	redditPostsSelector     = cascadia.MustCompile("shreddit-post")
+	redditFlairSelector     = cascadia.MustCompile("shreddit-post-flair")
+	redditThumbnailSelector = cascadia.MustCompile("div[slot='thumbnail'] img")
 )
 
 type redditWidget struct {
@@ -214,29 +220,28 @@ func buildRedditRequestURL(baseURL, path string, query url.Values) string {
 }
 
 func (widget *redditWidget) fetchSubredditPosts() (forumPostList, error) {
-	var client requestDoer = redditHTTPClient
-	var requestPath string
-	var headers http.Header
-	query := url.Values{}
 	app := &widget.AppAuth
 
+	// The JSON API blocks signed-out clients, so those use Reddit's shreddit HTML
+	// endpoint, which keeps the RSS feed as a fallback.
 	if !app.enabled {
-		headers = http.Header{
-			"User-Agent": []string{getBrowserUserAgentHeader()},
-			"Accept":     []string{"application/json"},
-		}
-	} else {
-		if app.accessToken == "" || time.Now().Add(time.Minute).After(app.tokenExpiresAt) {
-			if err := widget.fetchNewAppAccessToken(); err != nil {
-				return nil, fmt.Errorf("fetching new app access token: %v", err)
-			}
-		}
+		return widget.fetchSubredditPostsFromHTML()
+	}
 
-		headers = http.Header{
-			"Authorization": []string{"Bearer " + app.accessToken},
-			"User-Agent":    []string{app.Name + "/1.0"},
-			"Accept":        []string{"application/json"},
+	var client requestDoer = redditHTTPClient
+	var requestPath string
+	query := url.Values{}
+
+	if app.accessToken == "" || time.Now().Add(time.Minute).After(app.tokenExpiresAt) {
+		if err := widget.fetchNewAppAccessToken(); err != nil {
+			return nil, fmt.Errorf("fetching new app access token: %v", err)
 		}
+	}
+
+	headers := http.Header{
+		"Authorization": []string{"Bearer " + app.accessToken},
+		"User-Agent":    []string{app.Name + "/1.0"},
+		"Accept":        []string{"application/json"},
 	}
 
 	if widget.Limit > 25 {
@@ -273,20 +278,11 @@ func (widget *redditWidget) fetchSubredditPosts() (forumPostList, error) {
 
 	request.Header = headers
 
-	// The guest token is only sent to Reddit over HTTPS, never to a request-url-template host.
-	if !app.enabled && request.URL.Scheme == "https" && isRedditHost(request.URL.Hostname()) {
-		token, err := getRedditGuestToken()
-		if err != nil {
-			return nil, fmt.Errorf("could not solve reddit challenge: %w", err)
-		}
-		request.Header.Set("Authorization", "Bearer "+token)
-	}
-
 	responseJson, err := decodeJsonFromRequest[subredditResponseJson](client, request)
 	if err != nil {
 		// The 403 body is Reddit's full HTML block page, so only the URL is reported.
-		if !app.enabled && strings.Contains(err.Error(), "status code 403") {
-			return nil, fmt.Errorf("reddit blocked the request to %s (403), configure `app-auth` to use the official API", requestURL)
+		if strings.Contains(err.Error(), "status code 403") {
+			return nil, fmt.Errorf("reddit rejected the app-auth request to %s (403), check the `app-auth` credentials", requestURL)
 		}
 		return nil, err
 	}
@@ -355,19 +351,238 @@ func (widget *redditWidget) fetchSubredditPosts() (forumPostList, error) {
 	return posts, nil
 }
 
+func (widget *redditWidget) fetchSubredditPostsFromHTML() (forumPostList, error) {
+	direct := widget.RequestURLTemplate == "" && widget.Proxy.client == nil
+
+	if direct {
+		redditRateLimit.Lock()
+		wait := time.Until(redditRateLimit.until)
+		redditRateLimit.Unlock()
+
+		if wait > 0 {
+			return nil, fmt.Errorf("%w, retrying after %s", errRedditRateLimited, wait.Round(time.Second))
+		}
+	}
+
+	token, err := getRedditGuestToken()
+	if err != nil {
+		return nil, fmt.Errorf("getting guest token: %w", err)
+	}
+
+	query := url.Values{}
+	query.Set("name", widget.Subreddit)
+	query.Set("feedViewType", "compactView")
+
+	if widget.SortBy == "top" {
+		query.Set("t", widget.TopPeriod)
+	}
+
+	requestURL := buildRedditRequestURL("https://www.reddit.com", fmt.Sprintf("/svc/shreddit/community-more-posts/%s/", widget.SortBy), query)
+
+	if widget.RequestURLTemplate != "" {
+		requestURL = strings.ReplaceAll(widget.RequestURLTemplate, "{REQUEST-URL}", requestURL)
+	}
+
+	request, err := http.NewRequest("GET", requestURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+
+	setBrowserUserAgentHeader(request)
+
+	// The guest token is only sent to Reddit over HTTPS, never to a request-url-template host.
+	if request.URL.Scheme == "https" && isRedditHost(request.URL.Hostname()) {
+		request.Header.Set("Authorization", "Bearer "+token)
+	}
+
+	var client requestDoer = redditHTTPClient
+	if widget.RequestURLTemplate == "" && widget.Proxy.client != nil {
+		client = widget.Proxy.client
+	}
+
+	response, err := client.Do(request)
+	if err != nil {
+		return nil, fmt.Errorf("error making request: %w", err)
+	}
+	defer response.Body.Close()
+
+	if direct {
+		backoffRedditRateLimit(response)
+	}
+
+	if response.StatusCode == http.StatusTooManyRequests {
+		return nil, fmt.Errorf("%w (429 from %s)", errRedditRateLimited, requestURL)
+	}
+
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("unexpected status code %d from %s", response.StatusCode, requestURL)
+	}
+
+	body, err := readLimited(response.Body)
+	if err != nil {
+		return nil, fmt.Errorf("error reading response: %w", err)
+	}
+
+	return widget.extractPostsFromSubredditHTML(body)
+}
+
+func (widget *redditWidget) extractPostsFromSubredditHTML(content []byte) (forumPostList, error) {
+	// The page embeds a lot of CSS before the posts, so skip everything before <body>.
+	if bodyIndex := bytes.Index(content, []byte("<body>")); bodyIndex != -1 {
+		content = content[bodyIndex:]
+	}
+
+	doc, err := html.Parse(bytes.NewReader(content))
+	if err != nil {
+		return nil, err
+	}
+
+	nodes := cascadia.QueryAll(doc, redditPostsSelector)
+	if len(nodes) == 0 {
+		return nil, fmt.Errorf("no posts found")
+	}
+
+	posts := make(forumPostList, 0, len(nodes))
+
+	for _, node := range nodes {
+		if nodeAttributePresent(node, "stickied") {
+			continue
+		}
+
+		title := nodeAttribute(node, "post-title")
+		if title == "" {
+			continue
+		}
+
+		comments := tryParseInt(nodeAttribute(node, "comment-count"))
+		score := tryParseInt(nodeAttribute(node, "score"))
+		timePosted, _ := time.Parse("2006-01-02T15:04:05.000000-0700", nodeAttribute(node, "created-timestamp"))
+		permalink := nodeAttribute(node, "permalink")
+		postType := nodeAttribute(node, "post-type")
+
+		var discussionURL, targetURL, targetURLDomain, thumbnailURL string
+		var isCrosspost bool
+
+		if widget.CommentsURLTemplate == "" {
+			discussionURL = "https://www.reddit.com" + permalink
+		} else {
+			subreddit, postID := parseRedditPermalink(permalink)
+			discussionURL = widget.parseCustomCommentsURL(subreddit, postID, permalink)
+		}
+
+		if nodeAttributePresent(node, "is-crosspost") {
+			isCrosspost = true
+			contentHref := nodeAttribute(node, "content-href")
+
+			subreddit, postID := parseRedditPermalink(contentHref)
+			if widget.CommentsURLTemplate == "" {
+				targetURL = "https://www.reddit.com" + contentHref
+			} else {
+				targetURL = widget.parseCustomCommentsURL(subreddit, postID, contentHref)
+			}
+
+			targetURLDomain = "r/" + subreddit
+		} else {
+			if postType != "text" {
+				targetURL = nodeAttribute(node, "content-href")
+				targetURLDomain = extractDomainFromUrl(targetURL)
+			}
+
+			if thumbnailNode := cascadia.Query(node, redditThumbnailSelector); thumbnailNode != nil {
+				thumbnailURL = html.UnescapeString(nodeAttribute(thumbnailNode, "src"))
+			}
+		}
+
+		var tags []string
+
+		if widget.ShowFlairs {
+			if flairNode := cascadia.Query(node, redditFlairSelector); flairNode != nil {
+				var text strings.Builder
+				nodeCollectText(flairNode, &text)
+
+				if trimmed := strings.TrimSpace(text.String()); trimmed != "" {
+					tags = append(tags, trimmed)
+				}
+			}
+		}
+
+		posts = append(posts, forumPost{
+			Title:           title,
+			Subreddit:       widget.Subreddit,
+			DiscussionUrl:   discussionURL,
+			TargetUrl:       targetURL,
+			TargetUrlDomain: targetURLDomain,
+			ThumbnailUrl:    thumbnailURL,
+			CommentCount:    comments,
+			Score:           score,
+			TimePosted:      timePosted,
+			Tags:            tags,
+			IsCrosspost:     isCrosspost,
+		})
+	}
+
+	return posts, nil
+}
+
+// Shreddit permalinks look like "/r/<subreddit>/comments/<post-id>/<slug>/".
+func parseRedditPermalink(permalink string) (string, string) {
+	parts := strings.Split(strings.Trim(permalink, "/"), "/")
+	if len(parts) < 4 {
+		return "", ""
+	}
+
+	return parts[1], parts[3]
+}
+
+func nodeAttribute(node *html.Node, attrName string) string {
+	for _, attr := range node.Attr {
+		if attr.Key == attrName {
+			return attr.Val
+		}
+	}
+
+	return ""
+}
+
+func nodeAttributePresent(node *html.Node, attrName string) bool {
+	for _, attr := range node.Attr {
+		if attr.Key == attrName {
+			return true
+		}
+	}
+
+	return false
+}
+
+func nodeCollectText(node *html.Node, text *strings.Builder) {
+	if node.Type == html.TextNode {
+		text.WriteString(node.Data)
+		return
+	}
+
+	for child := node.FirstChild; child != nil; child = child.NextSibling {
+		nodeCollectText(child, text)
+	}
+}
+
+func tryParseInt(value string) int {
+	parsed, _ := strconv.Atoi(value)
+	return parsed
+}
+
 var (
 	redditRSSTargetLinkPattern = regexp.MustCompile(`<a href="([^"]+)">\[link\]</a>`)
 	errRedditRateLimited       = errors.New("reddit is rate limiting requests")
 )
 
-// Reddit rate limits RSS per IP, so direct requests from all widgets share one backoff.
-var redditRSSRateLimit struct {
+// Reddit rate limits requests per IP, so direct requests from all widgets share one backoff.
+var redditRateLimit struct {
 	sync.Mutex
 	until time.Time
 }
 
-// Pauses direct RSS requests until Reddit's rate limit window resets once it's exhausted or exceeded.
-func backoffRedditRSS(response *http.Response) {
+// Pauses direct requests until Reddit's rate limit window resets once it's exhausted or exceeded.
+func backoffRedditRateLimit(response *http.Response) {
 	remaining, err := strconv.ParseFloat(response.Header.Get("x-ratelimit-remaining"), 64)
 	if response.StatusCode != http.StatusTooManyRequests && (err != nil || remaining >= 1) {
 		return
@@ -386,20 +601,20 @@ func backoffRedditRSS(response *http.Response) {
 	}
 
 	// Concurrent responses may carry shorter windows, so the furthest deadline wins.
-	redditRSSRateLimit.Lock()
-	if until.After(redditRSSRateLimit.until) {
-		redditRSSRateLimit.until = until
+	redditRateLimit.Lock()
+	if until.After(redditRateLimit.until) {
+		redditRateLimit.until = until
 	}
-	redditRSSRateLimit.Unlock()
+	redditRateLimit.Unlock()
 }
 
 func (widget *redditWidget) fetchSubredditPostsFromRSS() (forumPostList, error) {
 	direct := widget.RequestURLTemplate == "" && widget.Proxy.client == nil
 
 	if direct {
-		redditRSSRateLimit.Lock()
-		wait := time.Until(redditRSSRateLimit.until)
-		redditRSSRateLimit.Unlock()
+		redditRateLimit.Lock()
+		wait := time.Until(redditRateLimit.until)
+		redditRateLimit.Unlock()
 
 		if wait > 0 {
 			return nil, fmt.Errorf("%w, retrying after %s", errRedditRateLimited, wait.Round(time.Second))
@@ -441,7 +656,7 @@ func (widget *redditWidget) fetchSubredditPostsFromRSS() (forumPostList, error) 
 	defer response.Body.Close()
 
 	if direct {
-		backoffRedditRSS(response)
+		backoffRedditRateLimit(response)
 	}
 
 	if response.StatusCode == http.StatusTooManyRequests {
@@ -538,30 +753,51 @@ func isRedditHost(host string) bool {
 	return host == "reddit.com" || strings.HasSuffix(host, ".reddit.com")
 }
 
-var redditHTTPClient = &http.Client{Timeout: defaultClientTimeout, Transport: &http2.Transport{
-	DialTLSContext: func(ctx context.Context, network, addr string, _ *tls.Config) (net.Conn, error) {
-		host, _, err := net.SplitHostPort(addr)
-		if err != nil {
-			return nil, err
-		}
+var redditHTTPClient = &http.Client{
+	Timeout: defaultClientTimeout,
+	Transport: &http.Transport{
+		DialTLSContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			host, _, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
 
-		tcpConn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
-		if err != nil {
-			return nil, err
-		}
+			tcpConn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+			if err != nil {
+				return nil, err
+			}
 
-		uconn := utls.UClient(tcpConn, &utls.Config{
-			ServerName: host,
-		}, utls.HelloFirefox_Auto)
+			spec, err := utls.UTLSIdToSpec(utls.HelloFirefox_Auto)
+			if err != nil {
+				tcpConn.Close()
+				return nil, err
+			}
 
-		if err := uconn.HandshakeContext(ctx); err != nil {
-			tcpConn.Close()
-			return nil, err
-		}
+			for _, ext := range spec.Extensions {
+				// net/http can't speak HTTP/2 over a uTLS connection, so only offer http/1.1.
+				if alpn, ok := ext.(*utls.ALPNExtension); ok {
+					alpn.AlpnProtocols = []string{"http/1.1"}
+				}
+			}
 
-		return uconn, nil
+			uconn := utls.UClient(tcpConn, &utls.Config{
+				ServerName: host,
+			}, utls.HelloCustom)
+
+			if err := uconn.ApplyPreset(&spec); err != nil {
+				tcpConn.Close()
+				return nil, err
+			}
+
+			if err := uconn.HandshakeContext(ctx); err != nil {
+				tcpConn.Close()
+				return nil, err
+			}
+
+			return uconn, nil
+		},
 	},
-}}
+}
 
 var (
 	redditChallengePattern = regexp.MustCompile(`await\(async \w+\s*=>\s*\w+\s*\+\s*\w+\)\("([^"]+)"\)`)
