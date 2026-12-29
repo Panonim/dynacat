@@ -2,6 +2,7 @@ package dynacat
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,11 +23,12 @@ var torrentingWidgetTemplate = mustParseTemplate("torrenting.html", "widget-base
 var errTorrentUnauthorized = errors.New("torrent client: unauthorized")
 
 type TorrentingHostConfig struct {
-	URL      string `yaml:"url"`
-	Username string `yaml:"username"`
-	Password string `yaml:"password"`
-	Client   string `yaml:"client"`
-	client   *http.Client
+	URL           string `yaml:"url"`
+	Username      string `yaml:"username"`
+	Password      string `yaml:"password"`
+	Client        string `yaml:"client"`
+	AllowInsecure bool   `yaml:"allow-insecure"`
+	client        *http.Client
 
 	trSessionID string
 	trSessionMu sync.Mutex
@@ -118,9 +120,16 @@ func (widget *torrentingWidget) initialize() error {
 		if err != nil {
 			return fmt.Errorf("failed to create cookie jar: %w", err)
 		}
+
+		customTransport := http.DefaultTransport.(*http.Transport).Clone()
+		customTransport.TLSClientConfig = &tls.Config{
+			InsecureSkipVerify: host.AllowInsecure,
+		}
+
 		host.client = &http.Client{
-			Jar:     jar,
-			Timeout: 10 * time.Second,
+			Jar:       jar,
+			Timeout:   10 * time.Second,
+			Transport: customTransport,
 		}
 	}
 
