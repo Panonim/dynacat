@@ -2236,6 +2236,7 @@ You can hover over the "ERROR" text to view more information.
 | style | string | no | |
 | show-failing-only | boolean | no | false |
 | show-history | boolean | no | false |
+| history-duration | duration | no | 1h |
 | update-interval | string | no | 2m |
 
 ##### `show-failing-only`
@@ -2244,11 +2245,14 @@ Shows only a list of failing sites when set to `true`.
 ##### `show-history`
 When set to `true`, a small strip of ticks is shown on the right of each site, one tick per status check, oldest on the left and newest on the right. Ticks use your theme's `positive-color` when the check was OK and `negative-color` when it failed.
 
-The strip holds the last 15 checks and nothing older than an hour, so how far back it reaches depends on your `update-interval` - with the default of `2m` it covers the last 30 minutes, with `4m` it covers the full hour. Sites with `disabled: true` are not tracked.
+The strip shows every check from the last `history-duration`, so the number of ticks depends on your `update-interval` - with the default of `2m` and `1h` you get 30 ticks. Sites with `disabled: true` are not tracked.
 
 > [!NOTE]
 >
 > The history is kept in memory only, meaning that it is lost when Dynacat restarts.
+
+##### `history-duration`
+How far back the `show-history` strip reaches, for example `30m` or `6h`. Defaults to `1h`.
 
 ##### `style`
 Used to change the appearance of the widget. Possible values are `compact`.

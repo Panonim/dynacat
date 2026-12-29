@@ -176,7 +176,12 @@ func (containers dockerContainerList) sortByStateIconThenTitle() {
 	})
 }
 
-func dockerContainerStateToStateIcon(state string) string {
+// Docker reports unhealthy containers as running, so the health suffix in the status is checked too.
+func dockerContainerStateToStateIcon(state, status string) string {
+	if strings.Contains(status, "(unhealthy)") {
+		return dockerContainerStateIconWarn
+	}
+
 	switch state {
 	case "running":
 		return dockerContainerStateIconOK
@@ -227,7 +232,7 @@ func fetchDockerContainers(
 					dc.Children = append(dc.Children, dockerContainer{
 						Name:      deriveDockerContainerName(child, formatNames),
 						StateText: child.Status,
-						StateIcon: dockerContainerStateToStateIcon(strings.ToLower(child.State)),
+						StateIcon: dockerContainerStateToStateIcon(strings.ToLower(child.State), strings.ToLower(child.Status)),
 					})
 				}
 			}
@@ -244,7 +249,7 @@ func fetchDockerContainers(
 			}
 		}
 		if !stateIconSupersededByChild {
-			dc.StateIcon = dockerContainerStateToStateIcon(dc.State)
+			dc.StateIcon = dockerContainerStateToStateIcon(dc.State, dc.StateText)
 		}
 
 		dockerContainers = append(dockerContainers, dc)

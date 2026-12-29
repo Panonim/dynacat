@@ -1,4 +1,6 @@
 # Changes for 3.0.5
+- Added `history-duration` to the `monitor` widget to set how far back the `show-history` strip reaches, defaults to `1h`, the strip is no longer capped at 15 ticks
+- Containers reporting `unhealthy` in the `docker-containers` and `docker-controller` widgets now show the warning icon instead of the OK icon
 - Removed the `reddit` widget because Reddit closed the access it relied on, configs with `type: reddit` still load but log a warning and don't show the widget, see [Reddit](reddit.md) for the alternative
 - Losing the live updates connection no longer reloads the page into a proxy error page, the dashboard stays visible with a "Live updates paused" banner and refreshes once the connection is back -> https://github.com/Panonim/dynacat/issues/233
 - Live updates now send a keepalive so proxies like Cloudflare don't drop idle connections

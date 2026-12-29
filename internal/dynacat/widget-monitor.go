@@ -20,10 +20,7 @@ var (
 	monitorWidgetCompactTemplate = mustParseTemplate("monitor-compact.html", "widget-base.html", "monitor-history.html")
 )
 
-const (
-	monitorHistoryDuration  = time.Hour
-	monitorHistoryMaxPoints = 15
-)
+const monitorHistoryDefaultDuration = time.Hour
 
 type monitorWidget struct {
 	widgetBase `yaml:",inline"`
@@ -44,10 +41,11 @@ type monitorWidget struct {
 		AltStatusCodes     []int                 `yaml:"alt-status-codes"`
 		History            []monitorHistoryPoint `yaml:"-"`
 	} `yaml:"sites"`
-	Style           string `yaml:"style"`
-	ShowFailingOnly bool   `yaml:"show-failing-only"`
-	ShowHistory     bool   `yaml:"show-history"`
-	HasFailing      bool   `yaml:"-"`
+	Style           string        `yaml:"style"`
+	ShowFailingOnly bool          `yaml:"show-failing-only"`
+	ShowHistory     bool          `yaml:"show-history"`
+	HistoryDuration durationField `yaml:"history-duration"`
+	HasFailing      bool          `yaml:"-"`
 }
 
 type monitorHistoryPoint struct {
@@ -59,6 +57,10 @@ type monitorHistoryPoint struct {
 
 func (widget *monitorWidget) initialize() error {
 	widget.withTitle("Monitor").withCacheDuration(2 * time.Minute)
+
+	if widget.HistoryDuration <= 0 {
+		widget.HistoryDuration = durationField(monitorHistoryDefaultDuration)
+	}
 
 	if widget.UpdateInterval == nil {
 		interval := updateIntervalField(2 * time.Minute)
@@ -172,7 +174,8 @@ func (widget *monitorWidget) update(ctx context.Context) {
 		site.StatusStyle = statusCodeToStyle(status.Code, site.AltStatusCodes)
 
 		if widget.ShowHistory {
-			site.History = recordMonitorHistory(site.statusURL(), monitorHistoryPoint{
+			duration := time.Duration(widget.HistoryDuration)
+			site.History = recordMonitorHistory(site.statusURL()+"|"+duration.String(), duration, monitorHistoryPoint{
 				Time:         time.Now(),
 				Style:        site.StatusStyle,
 				Label:        site.StatusLabel,
@@ -191,38 +194,33 @@ var monitorHistoryStore = struct {
 	perSite map[string][]monitorHistoryPoint
 }{perSite: make(map[string][]monitorHistoryPoint)}
 
-func recordMonitorHistory(key string, point monitorHistoryPoint) []monitorHistoryPoint {
+func recordMonitorHistory(key string, duration time.Duration, point monitorHistoryPoint) []monitorHistoryPoint {
 	monitorHistoryStore.mu.Lock()
 	defer monitorHistoryStore.mu.Unlock()
 
-	cutoff := point.Time.Add(-monitorHistoryDuration)
+	cutoff := point.Time.Add(-duration)
 	for site, history := range monitorHistoryStore.perSite {
 		if len(history) == 0 || history[len(history)-1].Time.Before(cutoff) {
 			delete(monitorHistoryStore.perSite, site)
 		}
 	}
 
-	history := appendMonitorHistory(monitorHistoryStore.perSite[key], point)
+	history := appendMonitorHistory(monitorHistoryStore.perSite[key], duration, point)
 	monitorHistoryStore.perSite[key] = history
 
 	return slices.Clone(history)
 }
 
-func appendMonitorHistory(history []monitorHistoryPoint, point monitorHistoryPoint) []monitorHistoryPoint {
+func appendMonitorHistory(history []monitorHistoryPoint, duration time.Duration, point monitorHistoryPoint) []monitorHistoryPoint {
 	history = append(history, point)
 
-	cutoff := point.Time.Add(-monitorHistoryDuration)
+	cutoff := point.Time.Add(-duration)
 	expired := 0
 	for expired < len(history) && history[expired].Time.Before(cutoff) {
 		expired++
 	}
-	history = history[expired:]
 
-	if len(history) > monitorHistoryMaxPoints {
-		history = history[len(history)-monitorHistoryMaxPoints:]
-	}
-
-	return history
+	return history[expired:]
 }
 
 func (widget *monitorWidget) Render() template.HTML {
