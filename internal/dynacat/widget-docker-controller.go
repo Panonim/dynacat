@@ -440,7 +440,7 @@ func fetchDockerCtrlContainers(client *dockerCtrlClient, formatNames bool, selfI
 			Image:     c.Image,
 			State:     strings.ToLower(c.State),
 			StateText: strings.ToLower(c.Status),
-			StateIcon: dockerContainerStateToStateIcon(strings.ToLower(c.State)),
+			StateIcon: dockerContainerStateToStateIcon(strings.ToLower(c.State), strings.ToLower(c.Status)),
 		})
 	}
 
