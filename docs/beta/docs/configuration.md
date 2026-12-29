@@ -3847,9 +3847,14 @@ Properties for each host:
 | client | string | no |
 | username | string | yes (except Deluge) |
 | password | string | yes |
+| allow-insecure | boolean | no |
 
 ###### `client`
 The torrent client type. Supported values: `qbittorrent` (default), `deluge`, `transmission`.
+
+###### `allow-insecure`
+
+Whether to allow invalid/self-signed certificates when making requests to the torrenting client.
 
 Example with qBittorrent (default):
 
@@ -3858,6 +3863,7 @@ hosts:
   - url: http://192.168.1.1:8080
     username: admin
     password: adminadmin
+    allow-insecure: false
 ```
 
 Example with Deluge:
