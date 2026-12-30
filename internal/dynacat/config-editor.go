@@ -681,6 +681,10 @@ func mutateColumns(columns *yaml.Node, dstColSlots []widgetSlot, m editorMutatio
 			dstIndex--
 		}
 		dstSeq.Content = insertNode(dstSeq.Content, dstIndex, slot.node)
+		// Inserting above the include entry pushed it down, pruning at the old index would drop its neighbour.
+		if slot.seq != slot.outerSeq && dstSeq == slot.outerSeq && dstIndex <= slot.outerIdx {
+			slot.outerIdx++
+		}
 		pruneEmptyInclude(slot)
 	default:
 		return fmt.Errorf("unknown op: %s", m.Op)
@@ -985,7 +989,7 @@ func (a *application) addPageFile(mainDoc *yaml.Node, mainPath string, m editorM
 	}
 	setBlockStyleDeep(page)
 	pageDoc := &yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{
-		{Kind: yaml.SequenceNode, Content: []*yaml.Node{page}},
+		{Kind: yaml.SequenceNode, Column: includedPagesIndent(mainPath, pages) + 1, Content: []*yaml.Node{page}},
 	}}
 	pageContents, err := marshalDocument(pageDoc)
 	if err != nil {
@@ -1011,6 +1015,27 @@ func (a *application) addPageFile(mainDoc *yaml.Node, mainPath string, m editorM
 		return err
 	}
 	return nil
+}
+
+// How far the included page files are indented on their own, which a new page file has to match to line up with them.
+func includedPagesIndent(mainPath string, pages *yaml.Node) int {
+	main, err := os.ReadFile(mainPath)
+	if err != nil {
+		return 0
+	}
+	merged, _, err := parseYAMLIncludes(mainPath)
+	if err != nil {
+		return 0
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(merged, &doc); err != nil {
+		return 0
+	}
+	mergedPages := pagesContainer(&doc)
+	if mergedPages == nil || pages.Column == 0 {
+		return 0
+	}
+	return max(0, contentIndent(mergedPages, merged)-contentIndent(pages, main))
 }
 
 // Drops one page, then deletes any include file it leaves empty along with the entry pointing at it.
@@ -1274,6 +1299,8 @@ func (d *editorDocs) load(ownerPath, file string) (string, *yaml.Node, error) {
 		return "", nil, err
 	}
 	d.write[path] = struct{}{}
+	// Widget and column files are saved at column 0, where entries added next to them line up.
+	documentRoot(doc).Column = 1
 	return path, doc, nil
 }
 
@@ -1293,14 +1320,14 @@ func (d *editorDocs) loadRead(ownerPath, file string) (string, *yaml.Node, error
 	if err != nil {
 		return "", nil, err
 	}
-	var doc yaml.Node
-	if err := yaml.Unmarshal(b, &doc); err != nil {
+	doc, err := parseYAMLDocument(b)
+	if err != nil {
 		return "", nil, err
 	}
 
-	d.docs[path] = &doc
+	d.docs[path] = doc
 	d.original[path] = b
-	return path, &doc, nil
+	return path, doc, nil
 }
 
 type widgetSlot struct {
@@ -1522,11 +1549,39 @@ func loadYAMLDocument(path string) (*yaml.Node, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseYAMLDocument(b)
+}
+
+func parseYAMLDocument(b []byte) (*yaml.Node, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(b, &doc); err != nil {
 		return nil, err
 	}
+	root := documentRoot(&doc)
+	root.Column = contentIndent(root, b) + 1
 	return &doc, nil
+}
+
+// With an anchor or tag in front, Column is the position of that instead of the content, so the first entry is looked up in the source.
+func contentIndent(n *yaml.Node, source []byte) int {
+	if n.Anchor == "" && n.Style&yaml.TaggedStyle == 0 {
+		return max(0, n.Column-1)
+	}
+	if n.Style&yaml.FlowStyle != 0 || len(n.Content) == 0 {
+		return 0
+	}
+	if n.Kind == yaml.MappingNode {
+		return max(0, n.Content[0].Column-1)
+	}
+
+	// Only anchors, tags, comments and blank lines can come before the first dash.
+	lines := bytes.Split(source, []byte("\n"))
+	for _, line := range lines[min(max(0, n.Line-1), len(lines)):] {
+		if entry := bytes.TrimLeft(line, " "); bytes.HasPrefix(entry, []byte("-")) {
+			return len(line) - len(entry)
+		}
+	}
+	return 0
 }
 
 func documentRoot(doc *yaml.Node) *yaml.Node {
@@ -1785,7 +1840,23 @@ func marshalDocument(doc *yaml.Node) ([]byte, error) {
 	if err := enc.Close(); err != nil {
 		return nil, err
 	}
+
+	// Includes are merged as text, so a page file indented as a whole has to stay that way to line up with its siblings.
+	if root := documentRoot(doc); doc.Kind == yaml.DocumentNode && root.Column > 1 {
+		return indentLines(buf.Bytes(), root.Column-1), nil
+	}
 	return buf.Bytes(), nil
+}
+
+func indentLines(b []byte, width int) []byte {
+	prefix := bytes.Repeat([]byte(" "), width)
+	lines := bytes.SplitAfter(b, []byte("\n"))
+	for i, line := range lines {
+		if len(bytes.TrimRight(line, "\n")) > 0 {
+			lines[i] = append(slices.Clone(prefix), line...)
+		}
+	}
+	return bytes.Join(lines, nil)
 }
 
 func nodeToText(n *yaml.Node) string {
