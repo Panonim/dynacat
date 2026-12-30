@@ -1015,6 +1015,10 @@ func (a *application) addPageFile(mainDoc *yaml.Node, mainPath string, m editorM
 
 // How far the included page files are indented on their own, which a new page file has to match to line up with them.
 func includedPagesIndent(mainPath string, pages *yaml.Node) int {
+	main, err := os.ReadFile(mainPath)
+	if err != nil {
+		return 0
+	}
 	merged, _, err := parseYAMLIncludes(mainPath)
 	if err != nil {
 		return 0
@@ -1027,7 +1031,7 @@ func includedPagesIndent(mainPath string, pages *yaml.Node) int {
 	if mergedPages == nil || pages.Column == 0 {
 		return 0
 	}
-	return max(0, contentIndent(mergedPages)-contentIndent(pages))
+	return max(0, contentIndent(mergedPages, merged)-contentIndent(pages, main))
 }
 
 // Drops one page, then deletes any include file it leaves empty along with the entry pointing at it.
@@ -1550,16 +1554,30 @@ func parseYAMLDocument(b []byte) (*yaml.Node, error) {
 		return nil, err
 	}
 	root := documentRoot(&doc)
-	root.Column = contentIndent(root) + 1
+	root.Column = contentIndent(root, b) + 1
 	return &doc, nil
 }
 
-// With an anchor or tag in front, Column is the position of that instead of the content, so no indentation is assumed.
-func contentIndent(n *yaml.Node) int {
-	if n.Anchor != "" || n.Style&yaml.TaggedStyle != 0 {
+// With an anchor or tag in front, Column is the position of that instead of the content, so the first entry is looked up in the source.
+func contentIndent(n *yaml.Node, source []byte) int {
+	if n.Anchor == "" && n.Style&yaml.TaggedStyle == 0 {
+		return max(0, n.Column-1)
+	}
+	if n.Style&yaml.FlowStyle != 0 || len(n.Content) == 0 {
 		return 0
 	}
-	return max(0, n.Column-1)
+	if n.Kind == yaml.MappingNode {
+		return max(0, n.Content[0].Column-1)
+	}
+
+	// Only anchors, tags, comments and blank lines can come before the first dash.
+	lines := bytes.Split(source, []byte("\n"))
+	for _, line := range lines[min(max(0, n.Line-1), len(lines)):] {
+		if entry := bytes.TrimLeft(line, " "); bytes.HasPrefix(entry, []byte("-")) {
+			return len(line) - len(entry)
+		}
+	}
+	return 0
 }
 
 func documentRoot(doc *yaml.Node) *yaml.Node {

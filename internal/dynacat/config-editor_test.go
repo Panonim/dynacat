@@ -171,6 +171,52 @@ func TestEditorIgnoresIndentationOfRootAnchor(t *testing.T) {
 	}
 }
 
+// Moving a widget rewrites both pages, so it only works if both keep the indentation they share.
+func TestEditorKeepsIndentationBelowRootAnchor(t *testing.T) {
+	const page = "  - name: NAME\n    columns:\n      - size: full\n        widgets:\n          - type: clock\n          - type: clock\n"
+
+	mutations := map[string]editorMutation{
+		"edit widget":  {Op: "editWidget", Path: []int{0, 0}, Fields: map[string]any{"title": "Changed"}},
+		"move to page": {Op: "moveWidgetToPage", Path: []int{0, 0}, ToPage: 1},
+		"add page":     {Op: "addPage", Title: "Media"},
+	}
+	properties := map[string]struct{ pages, home string }{
+		"anchor":                   {"", "  &group\n"},
+		"tag":                      {"", "    !!seq\n"},
+		"anchor, tag and comments": {"", " &group !!seq # one\n\n    # - two\n"},
+		"anchor in the main file":  {" &pages", ""},
+	}
+
+	for propertyName, property := range properties {
+		for name, mutation := range mutations {
+			t.Run(propertyName+"/"+name, func(t *testing.T) {
+				t.Setenv("EDITOR_SEPARATE_PAGE_FILES", "true")
+				app, dir := newEditorTestApp(t, map[string]string{
+					"dynacat.yml": "pages:" + property.pages + "\n  - $include: home.yml\n  - $include: server.yml\n",
+					"home.yml":    property.home + strings.Replace(page, "NAME", "Home", 1),
+					"server.yml":  strings.Replace(page, "NAME", "Server", 1),
+				})
+
+				for range 2 {
+					if err := app.applyEditorMutation(nil, mutation); err != nil {
+						t.Fatalf("saving failed: %v", err)
+					}
+					app.Config = *loadEditorTestConfig(t, app.configPath)
+					app.Config.Server.AllowEditing = true
+				}
+
+				saved, err := os.ReadFile(filepath.Join(dir, "home.yml"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !strings.Contains("\n"+string(saved), "\n  - name: Home") {
+					t.Errorf("indentation was not kept:\n%s", saved)
+				}
+			})
+		}
+	}
+}
+
 func TestEditorSavesWidgetsNextToIndentedWidgetFile(t *testing.T) {
 	const page = "- name: Home\n  columns:\n    - size: full\n      widgets:\n        - $include: w1.yml\n"
 
