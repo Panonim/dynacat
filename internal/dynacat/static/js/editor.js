@@ -284,6 +284,8 @@ function buildColumnTools(colIndex, size, count) {
     const small = pageToolButton("editor-column-size", iconColumnSmall, "Small", "Make this a small column (fixed 300px width)", () => setColumnSize(colIndex, "small"));
     const full = pageToolButton("editor-column-size", iconColumnFull, "Full", "Make this a full column (takes the remaining width)", () => setColumnSize(colIndex, "full"));
     (size === "full" ? full : small).classList.add("active");
+    small.setAttribute("aria-pressed", size !== "full");
+    full.setAttribute("aria-pressed", size === "full");
 
     const remove = pageToolButton("editor-column-remove", iconTrash, "Remove", "Remove this column and its widgets", () => removeColumn(colIndex));
 
@@ -298,8 +300,11 @@ function buildColumnTools(colIndex, size, count) {
     return tools;
 }
 
-function moveColumn(colIndex, index) {
-    save({ op: "moveColumn", page: state.pageIndex, column: colIndex, index });
+async function moveColumn(colIndex, index) {
+    if (!(await save({ op: "moveColumn", page: state.pageIndex, column: colIndex, index }))) return;
+    // At the edge only the opposite direction's button is left to focus.
+    const buttons = [...document.querySelectorAll(".page-columns > .page-column")[index].querySelectorAll(".editor-column-move")];
+    (index < colIndex ? buttons[0] : buttons.at(-1)).focus();
 }
 
 function setColumnSize(colIndex, size) {

@@ -653,7 +653,10 @@ func mutateColumns(columns *yaml.Node, dstColSlots []widgetSlot, m editorMutatio
 			return fmt.Errorf("widget index out of range")
 		}
 		seq, at := widgetInsertPoint(slots, widgets, index+1)
-		clone := cloneWidget(slots[index], filepath.Dir(docs.ownerOf(seq)), docs)
+		clone, err := cloneWidget(slots[index], filepath.Dir(docs.ownerOf(seq)), docs)
+		if err != nil {
+			return err
+		}
 		seq.Content = insertNode(seq.Content, at, clone)
 	case "removeWidget":
 		if !validIndex(slots, index) {
@@ -718,32 +721,71 @@ func swapColumns(slots []widgetSlot, from, to int, docs *editorDocs) error {
 				return fmt.Errorf("cannot move this column, its file is included more than once on this page")
 			}
 		}
-		aDir, bDir := filepath.Dir(docs.ownerOf(aSeq)), filepath.Dir(docs.ownerOf(bSeq))
-		rebaseIncludes(a.node, aDir, bDir)
-		rebaseIncludes(b.node, bDir, aDir)
-		aSeq.Content[a.index], bSeq.Content[b.index] = b.node, a.node
+		aPath, bPath := docs.ownerOf(aSeq), docs.ownerOf(bSeq)
+		aDir, bDir := filepath.Dir(aPath), filepath.Dir(bPath)
+		if aDir != bDir {
+			if err := errors.Join(expandCrossingAliases(docs.docs[aPath], a.node, false), expandCrossingAliases(docs.docs[bPath], b.node, false)); err != nil {
+				return err
+			}
+		}
+		// Read back from the lists, since a column that is itself an alias was just replaced by its copy.
+		aNode, bNode := aSeq.Content[a.index], bSeq.Content[b.index]
+		rebaseIncludes(aNode, aDir, bDir)
+		rebaseIncludes(bNode, bDir, aDir)
+		aSeq.Content[a.index], bSeq.Content[b.index] = bNode, aNode
 	}
 
 	for _, seq := range []*yaml.Node{aSeq, bSeq} {
 		if doc := docs.docs[docs.ownerOf(seq)]; doc != nil {
-			expandBrokenAliases(doc, map[string]*yaml.Node{})
+			if err := expandBrokenAliases(doc, map[string]*yaml.Node{}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// Replaces aliases between the column and the rest of its file with copies, so rebasing the column's includes affects only the column.
+func expandCrossingAliases(n, column *yaml.Node, inside bool) error {
+	if n == nil {
+		return nil
+	}
+	for i, c := range n.Content {
+		childInside := inside || c == column
+		if c.Kind == yaml.AliasNode && containsNode(column, c.Alias) != childInside {
+			clone, err := cloneNode(c.Alias)
+			if err != nil {
+				return err
+			}
+			n.Content[i] = clone
+			continue
+		}
+		if err := expandCrossingAliases(c, column, childInside); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
 // Replaces aliases with a copy of their target when the anchor no longer precedes them in the same file.
-func expandBrokenAliases(n *yaml.Node, anchors map[string]*yaml.Node) {
+func expandBrokenAliases(n *yaml.Node, anchors map[string]*yaml.Node) error {
 	if n.Anchor != "" {
 		anchors[n.Anchor] = n
 	}
 	for i, c := range n.Content {
 		if c.Kind == yaml.AliasNode && anchors[c.Value] != c.Alias {
-			n.Content[i] = cloneNode(c.Alias)
+			clone, err := cloneNode(c.Alias)
+			if err != nil {
+				return err
+			}
+			n.Content[i] = clone
 			continue
 		}
-		expandBrokenAliases(c, anchors)
+		if err := expandBrokenAliases(c, anchors); err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
 func pruneEmptyInclude(slot widgetSlot) {
@@ -2028,8 +2070,11 @@ func insertNode(nodes []*yaml.Node, index int, node *yaml.Node) []*yaml.Node {
 }
 
 // Nested widgets are copied out of their includes and lose their api-id, so the copy shares no file or id with the original.
-func cloneWidget(slot widgetSlot, dstDir string, docs *editorDocs) *yaml.Node {
-	c := cloneNode(slot.node)
+func cloneWidget(slot widgetSlot, dstDir string, docs *editorDocs) (*yaml.Node, error) {
+	c, err := cloneNode(slot.node)
+	if err != nil {
+		return nil, err
+	}
 	removeMappingKey(c, "api-id")
 	rebaseIncludes(c, filepath.Dir(slot.ownerPath), dstDir)
 
@@ -2039,25 +2084,37 @@ func cloneWidget(slot widgetSlot, dstDir string, docs *editorDocs) *yaml.Node {
 		}
 		inner := sequenceNode()
 		for _, child := range expandWidgetSlots(widgets, slot.ownerPath, docs, 0) {
-			inner.Content = append(inner.Content, cloneWidget(child, dstDir, docs))
+			clone, err := cloneWidget(child, dstDir, docs)
+			if err != nil {
+				return nil, err
+			}
+			inner.Content = append(inner.Content, clone)
 		}
 		setMappingKey(c, "widgets", inner)
 	}
-	return c
+	return c, nil
 }
 
 // Aliases are expanded and anchors dropped, so the copy never depends on or redefines an anchor of the original.
-func cloneNode(n *yaml.Node) *yaml.Node {
+func cloneNode(n *yaml.Node, parents ...*yaml.Node) (*yaml.Node, error) {
+	if slices.Contains(parents, n) {
+		return nil, fmt.Errorf("cannot copy the YAML anchor %q, it contains itself", n.Anchor)
+	}
+	parents = append(parents, n)
 	if n.Kind == yaml.AliasNode && n.Alias != nil {
-		return cloneNode(n.Alias)
+		return cloneNode(n.Alias, parents...)
 	}
 	c := *n
 	c.Anchor = ""
 	c.Content = make([]*yaml.Node, len(n.Content))
 	for i, child := range n.Content {
-		c.Content[i] = cloneNode(child)
+		clone, err := cloneNode(child, parents...)
+		if err != nil {
+			return nil, err
+		}
+		c.Content[i] = clone
 	}
-	return &c
+	return &c, nil
 }
 
 // Includes resolve against the file holding them, so relative targets are rewritten when a node lands in another directory.
