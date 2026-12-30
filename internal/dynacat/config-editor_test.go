@@ -1,8 +1,10 @@
 package dynacat
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -248,5 +250,42 @@ func TestIndentLinesKeepsWhitespaceOnlyContent(t *testing.T) {
 	got := string(indentLines([]byte("a: |\n  x\n     \n\n  y\n"), 2))
 	if want := "  a: |\n    x\n       \n\n    y\n"; got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestEditorMovesWidgetsBetweenIncludedFiles(t *testing.T) {
+	names := []string{"One", "Two", "Three"}
+
+	for from := range names {
+		for to := range len(names) + 1 {
+			if to == from {
+				continue
+			}
+			t.Run(fmt.Sprintf("%d to %d", from, to), func(t *testing.T) {
+				files := map[string]string{
+					"dynacat.yml": "pages:\n  - name: Home\n    columns:\n      - size: full\n        widgets:\n",
+				}
+				for _, name := range names {
+					files["dynacat.yml"] += "          - $include: " + name + ".yml\n"
+					files[name+".yml"] = "- type: clock\n  title: " + name + "\n"
+				}
+				app, _ := newEditorTestApp(t, files)
+
+				err := app.applyEditorMutation(nil, editorMutation{Op: "moveWidget", Path: []int{0, from}, ToPath: []int{0, to}})
+				if err != nil {
+					t.Fatalf("moving failed: %v", err)
+				}
+
+				want := slices.Delete(slices.Clone(names), from, from+1)
+				want = slices.Insert(want, ternary(to > from, to-1, to), names[from])
+				var got []string
+				for _, w := range loadEditorTestConfig(t, app.configPath).Pages[0].Columns[0].Widgets {
+					got = append(got, string(w.(*clockWidget).Title))
+				}
+				if !slices.Equal(got, want) {
+					t.Errorf("got %v, want %v", got, want)
+				}
+			})
+		}
 	}
 }

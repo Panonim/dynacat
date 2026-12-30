@@ -681,6 +681,10 @@ func mutateColumns(columns *yaml.Node, dstColSlots []widgetSlot, m editorMutatio
 			dstIndex--
 		}
 		dstSeq.Content = insertNode(dstSeq.Content, dstIndex, slot.node)
+		// Inserting above the include entry pushed it down, pruning at the old index would drop its neighbour.
+		if slot.seq != slot.outerSeq && dstSeq == slot.outerSeq && dstIndex <= slot.outerIdx {
+			slot.outerIdx++
+		}
 		pruneEmptyInclude(slot)
 	default:
 		return fmt.Errorf("unknown op: %s", m.Op)
