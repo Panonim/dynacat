@@ -1291,6 +1291,8 @@ func (d *editorDocs) load(ownerPath, file string) (string, *yaml.Node, error) {
 		return "", nil, err
 	}
 	d.write[path] = struct{}{}
+	// Widget and column files are saved at column 0, where entries added next to them line up.
+	documentRoot(doc).Column = 1
 	return path, doc, nil
 }
 

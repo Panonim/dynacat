@@ -171,6 +171,33 @@ func TestEditorIgnoresIndentationOfRootAnchor(t *testing.T) {
 	}
 }
 
+func TestEditorSavesWidgetsNextToIndentedWidgetFile(t *testing.T) {
+	const page = "- name: Home\n  columns:\n    - size: full\n      widgets:\n        - $include: w1.yml\n"
+
+	tests := map[string]editorMutation{
+		"add before": {Op: "addWidget", Path: []int{0, 0}, WidgetType: "clock"},
+		"add after":  {Op: "addWidget", Path: []int{0, 1}, WidgetType: "clock"},
+		"duplicate":  {Op: "duplicateWidget", Path: []int{0, 0}},
+	}
+
+	for name, mutation := range tests {
+		t.Run(name, func(t *testing.T) {
+			app, _ := newEditorTestApp(t, map[string]string{
+				"dynacat.yml": "pages:\n  - $include: home.yml\n",
+				"home.yml":    page,
+				"w1.yml":      "  - type: clock\n    title: One\n",
+			})
+
+			if err := app.applyEditorMutation(nil, mutation); err != nil {
+				t.Fatalf("saving failed: %v", err)
+			}
+			if widgets := loadEditorTestConfig(t, app.configPath).Pages[0].Columns[0].Widgets; len(widgets) != 2 {
+				t.Errorf("got %d widgets, want 2", len(widgets))
+			}
+		})
+	}
+}
+
 func TestIndentLinesKeepsWhitespaceOnlyContent(t *testing.T) {
 	got := string(indentLines([]byte("a: |\n  x\n     \n\n  y\n"), 2))
 	if want := "  a: |\n    x\n       \n\n    y\n"; got != want {
