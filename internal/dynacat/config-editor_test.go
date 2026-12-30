@@ -116,6 +116,8 @@ func TestEditorAddsPageNextToIndentedPages(t *testing.T) {
 		"block of includes": "pages:\n  $include: home.yml\n  $include: server.yml\n",
 	}
 
+	t.Setenv("EDITOR_SEPARATE_PAGE_FILES", "true")
+
 	for name, main := range tests {
 		t.Run(name, func(t *testing.T) {
 			app, dir := newEditorTestApp(t, map[string]string{
@@ -138,6 +140,33 @@ func TestEditorAddsPageNextToIndentedPages(t *testing.T) {
 			if pages := loadEditorTestConfig(t, app.configPath).Pages; len(pages) != 3 || pages[2].Title != "Media" {
 				t.Errorf("new page is missing from the config: %d pages", len(pages))
 			}
+		})
+	}
+}
+
+// An anchor or tag may sit further right than the list it belongs to, and the parser reports its column for the list.
+func TestEditorIgnoresIndentationOfRootAnchor(t *testing.T) {
+	const page = "- name: NAME\n  columns:\n    - size: full\n      widgets:\n        - type: clock\n"
+
+	for _, property := range []string{"&group", "!!seq"} {
+		t.Run(property, func(t *testing.T) {
+			t.Setenv("EDITOR_SEPARATE_PAGE_FILES", "true")
+			app, _ := newEditorTestApp(t, map[string]string{
+				"dynacat.yml": "pages:\n  - $include: home.yml\n  - $include: server.yml\n",
+				"home.yml":    "  " + property + "\n" + strings.Replace(page, "NAME", "Home", 1),
+				"server.yml":  strings.Replace(page, "NAME", "Server", 1),
+			})
+
+			if err := app.applyEditorMutation(nil, editorMutation{Op: "addPage", Title: "Media"}); err != nil {
+				t.Errorf("adding a page failed: %v", err)
+			}
+			err := app.applyEditorMutation(nil, editorMutation{
+				Op: "editWidget", Path: []int{0, 0}, Fields: map[string]any{"title": "Changed"},
+			})
+			if err != nil {
+				t.Errorf("saving failed: %v", err)
+			}
+			loadEditorTestConfig(t, app.configPath)
 		})
 	}
 }

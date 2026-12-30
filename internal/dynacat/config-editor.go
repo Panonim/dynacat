@@ -1027,7 +1027,7 @@ func includedPagesIndent(mainPath string, pages *yaml.Node) int {
 	if mergedPages == nil || pages.Column == 0 {
 		return 0
 	}
-	return max(0, mergedPages.Column-pages.Column)
+	return max(0, contentIndent(mergedPages)-contentIndent(pages))
 }
 
 // Drops one page, then deletes any include file it leaves empty along with the entry pointing at it.
@@ -1310,14 +1310,14 @@ func (d *editorDocs) loadRead(ownerPath, file string) (string, *yaml.Node, error
 	if err != nil {
 		return "", nil, err
 	}
-	var doc yaml.Node
-	if err := yaml.Unmarshal(b, &doc); err != nil {
+	doc, err := parseYAMLDocument(b)
+	if err != nil {
 		return "", nil, err
 	}
 
-	d.docs[path] = &doc
+	d.docs[path] = doc
 	d.original[path] = b
-	return path, &doc, nil
+	return path, doc, nil
 }
 
 type widgetSlot struct {
@@ -1539,11 +1539,25 @@ func loadYAMLDocument(path string) (*yaml.Node, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseYAMLDocument(b)
+}
+
+func parseYAMLDocument(b []byte) (*yaml.Node, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(b, &doc); err != nil {
 		return nil, err
 	}
+	root := documentRoot(&doc)
+	root.Column = contentIndent(root) + 1
 	return &doc, nil
+}
+
+// With an anchor or tag in front, Column is the position of that instead of the content, so no indentation is assumed.
+func contentIndent(n *yaml.Node) int {
+	if n.Anchor != "" || n.Style&yaml.TaggedStyle != 0 {
+		return 0
+	}
+	return max(0, n.Column-1)
 }
 
 func documentRoot(doc *yaml.Node) *yaml.Node {
