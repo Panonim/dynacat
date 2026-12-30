@@ -51,6 +51,10 @@ To remove a column, click **Remove column** under it. Its widgets go with it, so
 
 Column sizes themselves are not editable from the canvas, they are set in the config, see [Columns](configuration.md#columns).
 
+## Moving a column
+
+Click the arrows under a column to swap it with the column to its left or right.
+
 ## Adding a page
 
 The page tools sit in the header, right after the navigation links.
