@@ -273,14 +273,14 @@ function renderCanvas() {
         const colEl = div(`page-column page-column-${col.size}`);
         setupDropTarget(colEl, [colIndex]);
         (col.widgets || []).forEach((w, i) => colEl.append(buildWidgetCard(w, [colIndex, i])));
-        colEl.append(buildColumnTools(colIndex, col.size));
+        colEl.append(buildColumnTools(colIndex, col.size, page.columns.length));
         container.append(colEl);
     });
     if (canAddColumn) container.append(addColumnLine(page.columns.length));
     container.dataset.editorCanvas = "1";
 }
 
-function buildColumnTools(colIndex, size) {
+function buildColumnTools(colIndex, size, count) {
     const small = pageToolButton("editor-column-size", iconColumnSmall, "Small", "Make this a small column (fixed 300px width)", () => setColumnSize(colIndex, "small"));
     const full = pageToolButton("editor-column-size", iconColumnFull, "Full", "Make this a full column (takes the remaining width)", () => setColumnSize(colIndex, "full"));
     (size === "full" ? full : small).classList.add("active");
@@ -289,7 +289,17 @@ function buildColumnTools(colIndex, size) {
 
     const tools = div("editor-ui editor-page-tools editor-column-tools");
     tools.append(small, div("editor-page-tools-divider"), full, div("editor-page-tools-divider"), remove);
+    if (colIndex > 0) {
+        tools.prepend(pageToolButton("editor-column-move editor-column-move-left", iconChevron, "", "Move this column left", () => moveColumn(colIndex, colIndex - 1)), div("editor-page-tools-divider"));
+    }
+    if (colIndex < count - 1) {
+        tools.append(div("editor-page-tools-divider"), pageToolButton("editor-column-move", iconChevron, "", "Move this column right", () => moveColumn(colIndex, colIndex + 1)));
+    }
     return tools;
+}
+
+function moveColumn(colIndex, index) {
+    save({ op: "moveColumn", page: state.pageIndex, column: colIndex, index });
 }
 
 function setColumnSize(colIndex, size) {

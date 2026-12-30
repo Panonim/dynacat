@@ -9,6 +9,8 @@
 - Fixed logging out with `auto-redirect-oidc` skipping the OIDC provider after Dynacat restarted, which signed you straight back in -> https://github.com/Panonim/dynacat/issues/237
 - A warning is now logged when logging out at the OIDC provider isn't possible
 - Fixed deleted or reordered links in `bookmarks` groups coming back after saving in the UI editor -> https://github.com/Panonim/dynacat/issues/235
+- Columns can now be moved left and right in the UI editor
+- Fixed saving from the UI editor failing with indented included page files, and moving a widget up dropping another widget's include -> https://github.com/Panonim/dynacat/pull/252
 
 # Changes for 3.0.4
 - Images from private addresses work again without changing your widgets, as long as they come from a host the widget already requests (`custom-api`/`dynawidgets` `url` and `subrequests`, the `rss` feed URL) or a host written directly in the `template`, `html` source or `markdown` content. Images pointing anywhere else are still only fetched from public addresses

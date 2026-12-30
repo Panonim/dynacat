@@ -611,6 +611,12 @@ func mutateColumns(columns *yaml.Node, dstColSlots []widgetSlot, m editorMutatio
 		}
 		setMappingKey(colSlots[m.Column].node, "size", scalarNode(m.Size))
 		return nil
+	case "moveColumn":
+		if !validIndex(colSlots, m.Column) || !validIndex(colSlots, m.Index) {
+			return fmt.Errorf("column %d or %d out of range", m.Column, m.Index)
+		}
+		swapColumns(colSlots[m.Column], colSlots[m.Index], docs)
+		return nil
 	}
 
 	widgets, owner, err := resolveWidgets(colSlots, m.Path, docs)
@@ -690,6 +696,25 @@ func mutateColumns(columns *yaml.Node, dstColSlots []widgetSlot, m editorMutatio
 		return fmt.Errorf("unknown op: %s", m.Op)
 	}
 	return nil
+}
+
+func swapColumns(a, b widgetSlot, docs *editorDocs) {
+	alone := func(s widgetSlot) bool { return s.seq == s.outerSeq || len(s.seq.Content) == 1 }
+
+	// Swapping the include lines keeps every column in its own file.
+	if a.outerSeq == b.outerSeq && a.outerIdx != b.outerIdx && alone(a) && alone(b) {
+		content := a.outerSeq.Content
+		width := ternary(isIncludeBlock(a.outerSeq), 2, 1)
+		for i := range width {
+			content[a.outerIdx+i], content[b.outerIdx+i] = content[b.outerIdx+i], content[a.outerIdx+i]
+		}
+		return
+	}
+
+	aDir, bDir := filepath.Dir(docs.ownerOf(a.seq)), filepath.Dir(docs.ownerOf(b.seq))
+	rebaseIncludes(a.node, aDir, bDir)
+	rebaseIncludes(b.node, bDir, aDir)
+	a.seq.Content[a.index], b.seq.Content[b.index] = b.node, a.node
 }
 
 func pruneEmptyInclude(slot widgetSlot) {
