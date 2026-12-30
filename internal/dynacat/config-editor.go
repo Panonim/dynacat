@@ -615,8 +615,7 @@ func mutateColumns(columns *yaml.Node, dstColSlots []widgetSlot, m editorMutatio
 		if !validIndex(colSlots, m.Column) || !validIndex(colSlots, m.Index) {
 			return fmt.Errorf("column %d or %d out of range", m.Column, m.Index)
 		}
-		swapColumns(colSlots[m.Column], colSlots[m.Index], docs)
-		return nil
+		return swapColumns(colSlots, m.Column, m.Index, docs)
 	}
 
 	widgets, owner, err := resolveWidgets(colSlots, m.Path, docs)
@@ -698,23 +697,53 @@ func mutateColumns(columns *yaml.Node, dstColSlots []widgetSlot, m editorMutatio
 	return nil
 }
 
-func swapColumns(a, b widgetSlot, docs *editorDocs) {
-	alone := func(s widgetSlot) bool { return s.seq == s.outerSeq || len(s.seq.Content) == 1 }
-
-	// Swapping the include lines keeps every column in its own file.
-	if a.outerSeq == b.outerSeq && a.outerIdx != b.outerIdx && alone(a) && alone(b) {
-		content := a.outerSeq.Content
-		width := ternary(isIncludeBlock(a.outerSeq), 2, 1)
-		for i := range width {
-			content[a.outerIdx+i], content[b.outerIdx+i] = content[b.outerIdx+i], content[a.outerIdx+i]
-		}
-		return
+func swapColumns(slots []widgetSlot, from, to int, docs *editorDocs) error {
+	a, b := slots[from], slots[to]
+	if a.node == b.node {
+		return nil
 	}
 
-	aDir, bDir := filepath.Dir(docs.ownerOf(a.seq)), filepath.Dir(docs.ownerOf(b.seq))
-	rebaseIncludes(a.node, aDir, bDir)
-	rebaseIncludes(b.node, bDir, aDir)
-	a.seq.Content[a.index], b.seq.Content[b.index] = b.node, a.node
+	alone := func(s widgetSlot) bool { return s.seq == s.outerSeq || len(s.seq.Content) == 1 }
+	aSeq, bSeq := a.seq, b.seq
+
+	if a.outerSeq == b.outerSeq && a.outerIdx != b.outerIdx && alone(a) && alone(b) {
+		// Swapping the include lines keeps every column in its own file.
+		aSeq, bSeq = a.outerSeq, b.outerSeq
+		for i := range ternary(isIncludeBlock(aSeq), 2, 1) {
+			aSeq.Content[a.outerIdx+i], aSeq.Content[b.outerIdx+i] = aSeq.Content[b.outerIdx+i], aSeq.Content[a.outerIdx+i]
+		}
+	} else {
+		for i, s := range slots {
+			if i != from && i != to && (s.node == a.node || s.node == b.node) {
+				return fmt.Errorf("cannot move this column, its file is included more than once on this page")
+			}
+		}
+		aDir, bDir := filepath.Dir(docs.ownerOf(aSeq)), filepath.Dir(docs.ownerOf(bSeq))
+		rebaseIncludes(a.node, aDir, bDir)
+		rebaseIncludes(b.node, bDir, aDir)
+		aSeq.Content[a.index], bSeq.Content[b.index] = b.node, a.node
+	}
+
+	for _, seq := range []*yaml.Node{aSeq, bSeq} {
+		if doc := docs.docs[docs.ownerOf(seq)]; doc != nil {
+			expandBrokenAliases(doc, map[string]*yaml.Node{})
+		}
+	}
+	return nil
+}
+
+// Replaces aliases with a copy of their target when the anchor no longer precedes them in the same file.
+func expandBrokenAliases(n *yaml.Node, anchors map[string]*yaml.Node) {
+	if n.Anchor != "" {
+		anchors[n.Anchor] = n
+	}
+	for i, c := range n.Content {
+		if c.Kind == yaml.AliasNode && anchors[c.Value] != c.Alias {
+			n.Content[i] = cloneNode(c.Alias)
+			continue
+		}
+		expandBrokenAliases(c, anchors)
+	}
 }
 
 func pruneEmptyInclude(slot widgetSlot) {

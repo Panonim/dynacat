@@ -566,7 +566,7 @@ function buildAddPageButton() {
 }
 
 function pageToolButton(className, icon, label, title, onClick) {
-    const btn = div(`editor-page-btn ${className}`);
+    const btn = button("", `editor-page-btn ${className}`);
     btn.title = title;
     btn.append(iconSpan(icon), div("editor-page-btn-label", label));
     btn.addEventListener("click", onClick);
