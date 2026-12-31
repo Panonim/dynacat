@@ -308,6 +308,14 @@ body.editing .page-column:not(:has(> .widget))::after {
     color: var(--color-negative);
 }
 
+.editor-column-move .editor-page-btn-label {
+    display: none;
+}
+
+.editor-column-move-left svg {
+    transform: rotate(180deg);
+}
+
 .editor-icon-inline {
     display: flex;
 }

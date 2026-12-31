@@ -9,13 +9,10 @@ on:
   push:
     tags:
       - '*.*.*'
-    branches:
-      - 'beta'
-    paths-ignore:
-      - 'docs/**'
 
 jobs:
   deploy:
+    if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/beta'
     runs-on: ubuntu-latest
     outputs:
       is_latest: ${{ steps.latest_tag.outputs.is_latest }}
@@ -234,8 +231,8 @@ jobs:
             '{
               username: "Github Update",
               avatar_url: "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/github-light.svg",
-              content: "<@&1474154933757673677>",
-              allowed_mentions: { roles: ["1474154933757673677"] },
+              content: "<@&1474152155643384074>",
+              allowed_mentions: { roles: ["1474152155643384074"] },
               embeds: [{
                 title: "New Dynacat Release - \($version)",
                 url: "https://github.com/Panonim/dynacat/releases/latest",

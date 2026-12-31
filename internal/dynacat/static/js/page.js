@@ -2034,6 +2034,8 @@ function setupWidgetPolling() {
 }
 
 async function applyContentUpdate() {
+    // Editor cards lack widget IDs and hold unsaved state, so never reconcile them.
+    if (document.body.classList.contains('editing')) return;
     setupUserScrollIntentTracking();
 
     const refreshStartedAt = nowMs();
@@ -2044,10 +2046,21 @@ async function applyContentUpdate() {
         return rect.bottom > 0 && rect.top < window.innerHeight;
     }) || null;
     const anchorTopBefore = anchorWidget ? anchorWidget.getBoundingClientRect().top : null;
+    const revisionAtStart = _sseRevision;
     const response = await fetchPageContent(pageData);
     const pageContent = response.content;
     const tempDiv = document.createElement("div");
     tempDiv.innerHTML = pageContent;
+
+    // Widget IDs change after a config reload, and SSE routes by ID, so a mismatch needs a full reload.
+    const idsOf = root => Array.from(root.querySelectorAll('[data-widget-id]'), el => el.dataset.widgetId);
+    const newIds = idsOf(tempDiv).join();
+    if (newIds && newIds !== idsOf(document.getElementById('page-content')).join()) {
+        window.location.reload();
+        return;
+    }
+    const updatedDuringFetch = widget => [widget, ...widget.querySelectorAll('[data-widget-id]')]
+        .some(el => (_sseWidgetRevisions.get(el.dataset.widgetId) || 0) > revisionAtStart);
 
     const realContainers = Array.from(document.querySelectorAll(".head-widgets, .page-column"));
     const tempContainers = Array.from(tempDiv.querySelectorAll(".head-widgets, .page-column"));
@@ -2068,7 +2081,7 @@ async function applyContentUpdate() {
             collapsibleStatesMap.set(realWidget, getCollapsibleContainerStates(realWidget));
             groupTabStatesMap.set(realWidget, getGroupTabStates(realWidget));
 
-            if (realWidget.dataset.updateInterval && realWidget.outerHTML !== tempWidget.outerHTML) {
+            if (realWidget.dataset.updateInterval && realWidget.outerHTML !== tempWidget.outerHTML && !updatedDuringFetch(realWidget)) {
                 const oldContent = realWidget.querySelector('.widget-content');
                 const newContent = tempWidget.querySelector('.widget-content');
 
@@ -2229,6 +2242,7 @@ function _dynacatFetchAndApplyWidget(widgetId) {
 function _applyWidgetUpdate(widgetId, html) {
     const target = document.querySelector(`.widget[data-widget-id="${widgetId}"]`);
     if (!target) return;
+    _sseWidgetRevisions.set(String(widgetId), ++_sseRevision);
 
     const collapsibleContainerStates = getCollapsibleContainerStates(target);
     const groupTabStates = getGroupTabStates(target);
@@ -2291,6 +2305,8 @@ function _runPostSettleSetup() {
 
 let _sseSource = null;
 let _intentionallyClosed = false;
+let _sseRevision = 0;
+const _sseWidgetRevisions = new Map();
 
 function _closeSSE() {
     if (_sseSource) {
@@ -2317,14 +2333,64 @@ function _initSSE() {
         }
     });
 
+    _sseSource.onopen = function() {
+        _sseUpRetried = false;
+        if (!_sseLost) return;
+        _sseLost = false;
+        _sseFailures = 0;
+        _setSSEBanner(false);
+        applyContentUpdate().catch(err => console.error('Content refresh after reconnect failed', err));
+    };
+
     _sseSource.onerror = function() {
         if (_intentionallyClosed) {
             return;
         }
-        if (_sseSource.readyState === EventSource.CLOSED) {
-            window.location.reload();
+        _sseLost = true;
+        if (!_sseBannerTimer && !document.querySelector('.live-updates-banner')) {
+            _sseBannerTimer = setTimeout(() => _setSSEBanner(true), 5000);
+        }
+        if (this.readyState === EventSource.CLOSED) {
+            this.close();
+            _recoverSSE();
         }
     };
+}
+
+let _sseLost = false;
+let _sseFailures = 0;
+let _sseUpRetried = false;
+let _sseBannerTimer = null;
+
+function _setSSEBanner(show) {
+    clearTimeout(_sseBannerTimer);
+    _sseBannerTimer = null;
+    const banner = document.querySelector('.live-updates-banner');
+    if (!show || banner) {
+        if (!show) banner?.remove();
+        return;
+    }
+    const el = document.createElement('div');
+    el.className = 'live-updates-banner';
+    el.setAttribute('role', 'status');
+    el.textContent = 'Live updates paused. Reconnecting…';
+    document.body.appendChild(el);
+}
+
+// A closed stream can mean a gateway error or an expired session, so probe the origin before deciding.
+function _recoverSSE() {
+    fetch(`${pageData.baseURL}/api/healthz`, { cache: 'no-store' })
+        .then(r => r.ok, () => false)
+        .then(up => {
+            if (up) {
+                // Origin is up but the stream keeps closing, so reload to let the server redirect to login.
+                if (_sseUpRetried) return window.location.reload();
+                _sseUpRetried = true;
+                return _initSSE();
+            }
+            _sseUpRetried = false;
+            setTimeout(_recoverSSE, Math.min(30000, 1000 * 2 ** _sseFailures++));
+        });
 }
 
 window.addEventListener('beforeunload', _closeSSE);

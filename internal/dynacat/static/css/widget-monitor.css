@@ -54,10 +54,10 @@
 .monitor-history {
     display: flex;
     justify-content: flex-end;
-    gap: 2px;
+    gap: 1px;
     height: 1.6rem;
     flex: 0 1 9rem;
-    min-width: 3rem;
+    min-width: 4rem;
     margin-left: auto;
     overflow: hidden;
 }
@@ -70,7 +70,7 @@
 
 .monitor-history-point {
     flex: 1 1 0;
-    min-width: 2px;
+    min-width: 1px;
     max-width: 6px;
     border-radius: 2px;
     background-color: var(--color-positive);

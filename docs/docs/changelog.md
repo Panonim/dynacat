@@ -1,3 +1,17 @@
+# Changes for 3.0.5
+- Added `history-duration` to the `monitor` widget to set how far back the `show-history` strip reaches, defaults to `1h`, the strip is no longer capped at 15 ticks
+- Containers reporting `unhealthy` in the `docker-containers` and `docker-controller` widgets now show the warning icon instead of the OK icon
+- Removed the `reddit` widget because Reddit closed the access it relied on, configs with `type: reddit` still load but log a warning and don't show the widget, see [Reddit](reddit.md) for the alternative
+- Losing the live updates connection no longer reloads the page into a proxy error page, the dashboard stays visible with a "Live updates paused" banner and refreshes once the connection is back -> https://github.com/Panonim/dynacat/issues/233
+- Live updates now send a keepalive so proxies like Cloudflare don't drop idle connections
+- Plex episodes of the same series are now grouped into one card in the `latest-media` widget, linking to the series -> https://github.com/Panonim/dynacat/issues/234
+- Fixed the `latest-media` widget briefly exposing Plex, Jellyfin and Emby image URLs containing the access token while it was updating
+- Fixed logging out with `auto-redirect-oidc` skipping the OIDC provider after Dynacat restarted, which signed you straight back in -> https://github.com/Panonim/dynacat/issues/237
+- A warning is now logged when logging out at the OIDC provider isn't possible
+- Fixed deleted or reordered links in `bookmarks` groups coming back after saving in the UI editor -> https://github.com/Panonim/dynacat/issues/235
+- Columns can now be moved left and right in the UI editor
+- Fixed saving from the UI editor failing with indented included page files, and moving a widget up dropping another widget's include -> https://github.com/Panonim/dynacat/pull/252
+
 # Changes for 3.0.4
 - Images from private addresses work again without changing your widgets, as long as they come from a host the widget already requests (`custom-api`/`dynawidgets` `url` and `subrequests`, the `rss` feed URL) or a host written directly in the `template`, `html` source or `markdown` content. Images pointing anywhere else are still only fetched from public addresses
 - Fixed image URLs containing `&` being fetched in their HTML-escaped form in `custom-api`, `html` and `markdown` widgets

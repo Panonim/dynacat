@@ -273,23 +273,38 @@ function renderCanvas() {
         const colEl = div(`page-column page-column-${col.size}`);
         setupDropTarget(colEl, [colIndex]);
         (col.widgets || []).forEach((w, i) => colEl.append(buildWidgetCard(w, [colIndex, i])));
-        colEl.append(buildColumnTools(colIndex, col.size));
+        colEl.append(buildColumnTools(colIndex, col.size, page.columns.length));
         container.append(colEl);
     });
     if (canAddColumn) container.append(addColumnLine(page.columns.length));
     container.dataset.editorCanvas = "1";
 }
 
-function buildColumnTools(colIndex, size) {
+function buildColumnTools(colIndex, size, count) {
     const small = pageToolButton("editor-column-size", iconColumnSmall, "Small", "Make this a small column (fixed 300px width)", () => setColumnSize(colIndex, "small"));
     const full = pageToolButton("editor-column-size", iconColumnFull, "Full", "Make this a full column (takes the remaining width)", () => setColumnSize(colIndex, "full"));
     (size === "full" ? full : small).classList.add("active");
+    small.setAttribute("aria-pressed", size !== "full");
+    full.setAttribute("aria-pressed", size === "full");
 
     const remove = pageToolButton("editor-column-remove", iconTrash, "Remove", "Remove this column and its widgets", () => removeColumn(colIndex));
 
     const tools = div("editor-ui editor-page-tools editor-column-tools");
     tools.append(small, div("editor-page-tools-divider"), full, div("editor-page-tools-divider"), remove);
+    if (colIndex > 0) {
+        tools.prepend(pageToolButton("editor-column-move editor-column-move-left", iconChevron, "", "Move this column left", () => moveColumn(colIndex, colIndex - 1)), div("editor-page-tools-divider"));
+    }
+    if (colIndex < count - 1) {
+        tools.append(div("editor-page-tools-divider"), pageToolButton("editor-column-move", iconChevron, "", "Move this column right", () => moveColumn(colIndex, colIndex + 1)));
+    }
     return tools;
+}
+
+async function moveColumn(colIndex, index) {
+    if (!(await save({ op: "moveColumn", page: state.pageIndex, column: colIndex, index }))) return;
+    // At the edge only the opposite direction's button is left to focus.
+    const buttons = [...document.querySelectorAll(".page-columns > .page-column")[index].querySelectorAll(".editor-column-move")];
+    (index < colIndex ? buttons[0] : buttons.at(-1)).focus();
 }
 
 function setColumnSize(colIndex, size) {
@@ -556,7 +571,7 @@ function buildAddPageButton() {
 }
 
 function pageToolButton(className, icon, label, title, onClick) {
-    const btn = div(`editor-page-btn ${className}`);
+    const btn = button("", `editor-page-btn ${className}`);
     btn.title = title;
     btn.append(iconSpan(icon), div("editor-page-btn-label", label));
     btn.addEventListener("click", onClick);
@@ -1203,6 +1218,9 @@ function renderListField(field, structured, rawValue) {
     const touch = () => {
         dirty = true;
         syncMode();
+        // Remove sits in the card head, outside the body that listens for edits.
+        // Bubble so a parent list copies these entries onto its item before save.
+        wrapper.dispatchEvent(new Event("input", { bubbles: true }));
     };
 
     const moveItem = (from, to) => {

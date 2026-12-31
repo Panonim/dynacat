@@ -508,3 +508,18 @@ kbd:active {
 .theme-picker.popover-active .current-theme-preview, .theme-picker:hover {
     opacity: 1;
 }
+
+.live-updates-banner {
+    position: fixed;
+    top: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 70;
+    max-width: calc(100% - 32px);
+    padding: 9px 15px;
+    font-size: 1.2rem;
+    text-align: center;
+    border-radius: var(--border-radius);
+    background: var(--color-popover-background);
+    border: 1px solid var(--color-separator);
+}
