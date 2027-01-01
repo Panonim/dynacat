@@ -24,7 +24,7 @@
     <meta name="apple-mobile-web-app-title" content="{{ .App.Config.Branding.AppName }}">
     <meta name="theme-color" content="{{ .Request.Theme.BackgroundColorAsHex }}">
     <link rel="apple-touch-icon" sizes="512x512" href='{{ .App.Config.Branding.AppIconURL }}'>
-    <link rel="manifest" href='{{ .App.VersionedAssetPath "manifest.json" }}'>
+    <link rel="manifest" href='{{ .App.VersionedAssetPath "manifest.json" }}' crossorigin="use-credentials">
     <link rel="icon" type="{{ .App.Config.Branding.FaviconType }}" href="{{ .App.Config.Branding.FaviconURL }}" />
     <link rel="stylesheet" href='{{ .App.StaticAssetPath "css/bundle.css" }}'>
     <style id="theme-style">{{ .Request.Theme.CSS }}</style>
